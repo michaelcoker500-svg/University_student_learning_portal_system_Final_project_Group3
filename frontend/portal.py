@@ -987,7 +987,7 @@ class AuditLogDialog(AnimatedDialog):
 
 
 HEADERS = {
-    "students": ["Student ID", "Full name", "Gender", "Programme", "Status"],
+    "students": ["Student No.", "Official Student ID", "Full name", "Gender", "Programme", "Status"],
     "courses": ["Code", "Course", "Credit units", "Department", "Semesters with enrolments",
                 "Assigned lecturer", "Status"],
     "enrollments": ["Enrolment", "Student", "Course", "Semester", "Lessons", "Progress", "Status"],
@@ -1651,6 +1651,11 @@ class DashboardPage(QWidget):
                 btn.clicked.connect(lambda checked=False, a=action, p=page_index: self.quick_action(p, a))
                 add_quick_button(btn)
                 self.quick_buttons[action] = btn
+        if "gradebook" in self.portal.actions:
+            from .gradebook import open_gradebook
+            gradebook_button = PortalButton("Gradebook", "secondary")
+            gradebook_button.clicked.connect(lambda: open_gradebook(self, self.portal))
+            add_quick_button(gradebook_button)
         manage = PortalButton("Manage enrolments", "secondary")
         manage.setObjectName("quickButton")
         manage.clicked.connect(lambda: self.open_page(3))
@@ -2596,7 +2601,10 @@ class DashboardPage(QWidget):
             self.handle_error(error)
             return
         self.audit_events.insert(0, self.make_audit_entry(action, fields, result, happened_at))
-        message = TITLES[action] + " · record " + str(result["id"])
+        if action == "add_student":
+            message = "Student added · official ID " + str(fields["number"])
+        else:
+            message = TITLES[action] + " · record " + str(result["id"])
         if action == "complete_lesson":
             message += f" · {result['lessons_completed']}/{result['total_lessons']} lessons"
         self.activities.insert(0, datetime.now().strftime("%H:%M") + "   " + message)

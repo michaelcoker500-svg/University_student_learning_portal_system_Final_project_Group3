@@ -46,9 +46,18 @@ class Student(Record):
     gender: str | None = None
     email: str | None = None
     phone_number: str | None = None
+    roster_number: int | None = None
 
     @classmethod
     def from_row(cls, row):
+        values = dict(row)
+        values.setdefault('roster_number', None)
+        student = cls._from_profile_row(values)
+        student.roster_number = values['roster_number']
+        return student
+
+    @classmethod
+    def _from_profile_row(cls, row):
         values = dict(row)
         values.setdefault("gender", None)
         values.setdefault("email", None)
@@ -56,7 +65,7 @@ class Student(Record):
         return super().from_row(values)
 
     def cells(self):
-        return [self.number, self.name, self.cell(self.gender), self.programme, self.status.title()]
+        return [self.cell(self.roster_number), self.number, self.name, self.cell(self.gender), self.programme, self.status.title()]
 
 
 @dataclass

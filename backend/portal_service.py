@@ -11,6 +11,7 @@ from threading import Lock
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
+from . import gradebook
 from .portal_data import ACTIONS, Access, PortalError, audit_log, snapshot
 from .settings import make_engine, read_connection
 from .team_tls import server_identity
@@ -101,10 +102,10 @@ class PortalService:
             if operation == "logout":
                 del self.sessions[token]
                 return {}
-        if operation not in {"snapshot", "audit_log"} and operation not in ACTIONS:
+        if operation not in {"snapshot", "audit_log"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES:
             raise PortalError("Unknown portal action.", 404)
         with self.engine.begin() as conn:
-            if operation in {"snapshot", "audit_log"}:
+            if operation in {"snapshot", "audit_log"} or operation in gradebook.READS:
                 # All lists in a response come from the same committed database snapshot.
                 conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             try:
@@ -114,13 +115,28 @@ class PortalService:
                     self.sessions.pop(token, None)
                 raise
             if operation == "snapshot":
-                return snapshot(conn, who)
+                result = snapshot(conn, who)
+                access = gradebook.scope(who)
+                if access["institution"] or access["assigned"] or access["own"]:
+                    result["actions"].append("gradebook")
+                return result
             if operation == "audit_log":
                 require_fields(audit_log, (conn, who), fields)
                 return audit_log(conn, who, **fields)
-            _, function = ACTIONS[operation]
-            if not who.allows(operation):
-                raise PortalError("Your account does not have permission for that action.", 403)
+            if operation in gradebook.READS or operation in gradebook.WRITES:
+                access = gradebook.scope(who)
+                teacher = access["institution"] or access["assigned"]
+                if not teacher and not (operation == "gradebook" and access["own"]):
+                    raise PortalError("Your account cannot access this grading action.", 403)
+                if operation in gradebook.READS:
+                    function = gradebook.READS[operation]
+                    require_fields(function, (conn, who), fields)
+                    return function(conn, who, **fields)
+                function = gradebook.WRITES[operation]
+            else:
+                _, function = ACTIONS[operation]
+                if not who.allows(operation):
+                    raise PortalError("Your account does not have permission for that action.", 403)
             require_fields(function, (conn, who), fields)
             conn.execute(
                 text("SELECT set_config('uslp.actor_user_id',:actor,true)"), {"actor": str(who.user_id)}
@@ -177,7 +193,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "Use the desktop client."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 1 <= size <= 32768:
+            max_size = 1024 * 1024 if self.path == "/save_marks" else 32768
+            if not 1 <= size <= max_size:
                 raise PortalError("Invalid request size.", 413)
             fields = json.loads(self.rfile.read(size))
             if not isinstance(fields, dict):

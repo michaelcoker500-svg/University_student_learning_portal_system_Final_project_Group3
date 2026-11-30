@@ -145,10 +145,13 @@ def snapshot(conn, who):
         students = rows(
             conn,
             f"""
-            SELECT s.student_id AS id,s.student_number AS number,d.full_name AS name,d.gender,
+            SELECT s.student_id AS id,s.student_number AS number,s.roster_number,d.full_name AS name,d.gender,
                    s.programme_id,d.programme_name AS programme,s.status,s.updated_at::text AS version
-            FROM uslp_portal.students s JOIN uslp.v_student_directory d USING(student_id)
-            WHERE {STUDENT_SCOPE} ORDER BY s.student_number
+            FROM (SELECT student_id, student_number, programme_id, status, updated_at,
+                         row_number() OVER (ORDER BY student_id) AS roster_number
+                  FROM uslp_portal.students) s
+            JOIN uslp.v_student_directory d USING(student_id)
+            WHERE {STUDENT_SCOPE} ORDER BY s.roster_number
         """,
             **who.read_scope("students"),
         )
