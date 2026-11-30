@@ -12,6 +12,7 @@ from threading import Lock
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from . import gradebook
+from .portal_data import student_gender_options
 from .portal_data import ACTIONS, Access, PortalError, audit_log, snapshot
 from .settings import make_engine, read_connection
 from .team_tls import server_identity
@@ -102,7 +103,7 @@ class PortalService:
             if operation == "logout":
                 del self.sessions[token]
                 return {}
-        if operation not in {"snapshot", "audit_log"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES:
+        if operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES:
             raise PortalError("Unknown portal action.", 404)
         with self.engine.begin() as conn:
             if operation in {"snapshot", "audit_log"} or operation in gradebook.READS:
@@ -120,6 +121,9 @@ class PortalService:
                 if access["institution"] or access["assigned"] or access["own"]:
                     result["actions"].append("gradebook")
                 return result
+            if operation == "student_gender_options":
+                require_fields(student_gender_options, (conn, who), fields)
+                return student_gender_options(conn, who)
             if operation == "audit_log":
                 require_fields(audit_log, (conn, who), fields)
                 return audit_log(conn, who, **fields)

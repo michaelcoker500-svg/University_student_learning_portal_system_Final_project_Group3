@@ -283,10 +283,25 @@ def _students_has_full_name(conn):
     return result["present"]
 
 
+STUDENT_GENDERS = ("Male", "Female")
+
+
+def student_gender_options(conn, who):
+    if not (who.allows("add_student") or who.allows("edit_student")):
+        raise PortalError("Your account cannot manage student profiles.", 403)
+    return {"options": [{"id": value, "name": value} for value in STUDENT_GENDERS]}
+
+
+def checked_student_gender(value):
+    if value not in STUDENT_GENDERS:
+        raise PortalError("Choose Male or Female for the student.")
+    return value
+
+
 def add_student(
     conn, who, number, name=None, programme=None, *,
     first_name=None, last_name=None, email=None,
-    phone_number=None, study_level=None, admitted_on=None,
+    phone_number=None, study_level=None, admitted_on=None, gender=None,
 ):
     from datetime import date
 
@@ -320,11 +335,11 @@ def add_student(
 
     columns = (
         "student_id, programme_id, first_name, last_name, "
-        "email, phone_number, study_level, admitted_on"
+        "email, phone_number, study_level, admitted_on, gender"
     )
     values = (
         ":number, :programme, :first_name, :last_name, "
-        ":email, :phone_number, :study_level, :admitted_on"
+        ":email, :phone_number, :study_level, :admitted_on, :gender"
     )
     params = {
         "number": label(number, 40),
@@ -335,6 +350,7 @@ def add_student(
         "phone_number": phone,
         "study_level": positive(study_level),
         "admitted_on": admission_date,
+        "gender": checked_student_gender(gender),
     }
 
     if _students_has_full_name(conn):
@@ -355,7 +371,7 @@ def add_student(
 
 def edit_student(
     conn, who, id, name=None, programme=None, version=None, *,
-    first_name=None, last_name=None,
+    first_name=None, last_name=None, gender=None,
 ):
     params = {
         "id": positive(id),
@@ -363,6 +379,9 @@ def edit_student(
         "version": label(version, 80),
     }
     assignments = ["programme_id = :programme"]
+    if gender is not None:
+        params["gender"] = checked_student_gender(gender)
+        assignments.append("gender = :gender")
 
     if first_name is not None or last_name is not None:
         first = label(first_name, 80)

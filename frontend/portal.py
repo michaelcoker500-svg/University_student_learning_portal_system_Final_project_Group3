@@ -716,6 +716,13 @@ class RecordForm(AnimatedDialog):
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        required_choice = getattr(self, "required_choice", None)
+        if required_choice is not None:
+            save = buttons.button(QDialogButtonBox.StandardButton.Save)
+            save.setEnabled(required_choice.currentData() is not None)
+            required_choice.currentIndexChanged.connect(
+                lambda: save.setEnabled(required_choice.currentData() is not None)
+            )
         self.layout.addRow(buttons)
         if self.exec() != QDialog.DialogCode.Accepted:
             return None
@@ -3078,6 +3085,16 @@ class DashboardPage(QWidget):
         extra = {}
         if action in ("add_student", "edit_student"):
             student = self.selected("students") if action == "edit_student" else None
+            if not self.portal.preview:
+                choices = self.portal.request("student_gender_options")["options"]
+                current = getattr(student, "gender", None) if student else None
+                prompt = f"Keep current value ({current})" if current else "Select gender"
+                form.choose("gender", "Gender", [{"id": None, "name": prompt}] + choices, current)
+                if current not in [choice["id"] for choice in choices]:
+                    form.inputs["gender"].setCurrentIndex(0)
+                if student is None:
+                    form.required_choice = form.inputs["gender"]
+
 
             if student is None:
                 form.line("number", "Official student ID", limit=40)
