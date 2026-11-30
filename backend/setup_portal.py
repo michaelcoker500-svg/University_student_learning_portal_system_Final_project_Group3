@@ -36,7 +36,8 @@ def grant_runtime(conn, config, create):
         "GRANT USAGE ON SCHEMA uslp TO {}",
         (
             "GRANT SELECT ON uslp.users, uslp.roles, uslp.permissions, uslp.user_roles, "
-            "uslp.role_permissions, uslp.students, uslp.student_accounts, uslp.programmes, uslp.departments, "
+            "uslp.role_permissions, uslp.students, uslp.student_accounts, uslp.student_profile_details, "
+            "uslp.programmes, uslp.departments, "
             "uslp.courses, uslp.enrollments, uslp.semesters, uslp.academic_sessions, uslp.lecturers, "
             "uslp.course_offerings, uslp.teaching_assignments, uslp.class_sessions, uslp.attendance, "
             "uslp.v_user_permissions, uslp.v_student_directory, uslp.audit_logs TO {}"
@@ -45,6 +46,7 @@ def grant_runtime(conn, config, create):
         "GRANT SELECT ON uslp.class_lists, uslp.class_list_entries TO {}",
         "GRANT DELETE ON uslp.class_list_entries TO {}",
         "GRANT INSERT, UPDATE, DELETE ON uslp.students, uslp.courses, uslp.enrollments TO {}",
+        "GRANT INSERT, UPDATE ON uslp.student_profile_details TO {}",
         (
             "GRANT INSERT ON uslp.departments, uslp.academic_sessions, uslp.semesters, "
             "uslp.course_offerings, uslp.teaching_assignments TO {}"

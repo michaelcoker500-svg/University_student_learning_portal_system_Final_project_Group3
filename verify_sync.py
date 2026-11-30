@@ -2,6 +2,7 @@
 import argparse
 import secrets
 import sys
+from datetime import date
 from getpass import getpass
 from pathlib import Path
 
@@ -23,8 +24,14 @@ def verify(profile, username, password):
     print(f"Fictional test row: {number}")
     with psycopg.connect(**read_connection(), autocommit=True, connect_timeout=5) as db:
         def stored():
-            return db.execute("SELECT student_id, full_name FROM uslp_portal.students WHERE student_number=%s",
-                              (number,)).fetchone()
+            return db.execute(
+                "SELECT s.student_id, s.full_name, s.gender, d.email, d.study_level, "
+                "d.admitted_on, to_jsonb(student_row)->>'phone_number' "
+                "FROM uslp_portal.students s LEFT JOIN uslp.student_profile_details d USING(student_id) "
+                "LEFT JOIN uslp.students student_row USING(student_id) "
+                "WHERE s.student_number=%s",
+                (number,),
+            ).fetchone()
 
         def visible(client):
             client.refresh()
@@ -46,12 +53,37 @@ def verify(profile, username, password):
             programme = writer.lookups["programmes"][0]["id"]
             if stored():
                 raise RuntimeError("Test identifier collision. Run the test again.")
-            record_id = writer.request("add_student", number=number, name="Sync Test Student", programme=programme)["id"]
-            check(stored() == (record_id, "Sync Test Student"), "GUI client create reached this PostgreSQL database")
+            record_id = writer.request(
+                "add_student", number=number, first_name="Sync Test", last_name="Student",
+                programme=programme, gender="Male", email="sync.test@example.com", study_level=1,
+                phone_number="+23276123456", admitted_on="2026-10-01",
+            )["id"]
+            check(
+                stored() == (
+                    record_id, "Sync Test Student", "Male", "sync.test@example.com", 1,
+                    date(2026, 10, 1), "+23276123456",
+                ),
+                "GUI client create reached PostgreSQL with required student fields",
+            )
             record = visible(observer)
-            check(record is not None and record.name == "Sync Test Student", "Second client saw the same student")
-            writer.request("edit_student", id=record_id, name="Sync Test Edited", programme=programme, version=record.version)
-            check(stored() == (record_id, "Sync Test Edited"), "GUI client edit reached PostgreSQL")
+            check(
+                record is not None and record.name == "Sync Test Student" and record.gender == "Male"
+                and record.phone_number == "+23276123456" and record.admitted_on == "2026-10-01",
+                "Second client saw the student, gender, phone number and admission date",
+            )
+            writer.request(
+                "edit_student", id=record_id, first_name="Sync Test", last_name="Edited",
+                programme=programme, version=record.version, gender="Female",
+                email="sync.edited@example.com", study_level=2,
+                phone_number="+23276123457", admitted_on="2026-10-02",
+            )
+            check(
+                stored() == (
+                    record_id, "Sync Test Edited", "Female", "sync.edited@example.com", 2,
+                    date(2026, 10, 2), "+23276123457",
+                ),
+                "GUI client edit updated name, gender, contact and admission data in PostgreSQL",
+            )
             with db.transaction():
                 db.execute("UPDATE uslp_portal.students SET full_name=%s WHERE student_id=%s AND student_number=%s",
                            ("Sync Test From SQL", record_id, number))

@@ -12,7 +12,9 @@ class PreviewPortal(Portal):
         super().__init__()
         self.ids = count(10)
         self.versions = count(1)
-        self.people = {1: {"id": 1, "number": "PREVIEW-001", "name": "Sample Student", "programme_id": 1,
+        self.people = {1: {"id": 1, "number": "PREVIEW-001", "name": "Sample Student",
+                           "first_name": "Sample", "last_name": "Student", "gender": "Female",
+                           "email": None, "study_level": None, "programme_id": 1,
                            "status": "active", "version": "0"}}
         self.catalogue = {1: {"id": 1, "code": "DEMO101", "title": "Introduction to Computing",
                               "department_id": 1, "credits": 3, "total_lessons": 5, "version": "0"}}
@@ -34,6 +36,8 @@ class PreviewPortal(Portal):
             return {}
         if action == "snapshot":
             return self.snapshot()
+        if action == "student_gender_options" and self.token:
+            return {"options": [{"id": value, "name": value} for value in ("Male", "Female")]}
         if not self.token or action not in self.actions:
             raise PortalError("This action is unavailable in the preview.")
         try:
@@ -69,7 +73,11 @@ class PreviewPortal(Portal):
                         "add_course", "edit_course", "delete_course", "offer_course", "add_enrollment",
                         "complete_lesson", "withdraw_enrollment", "delete_enrollment", "add_department",
                         "add_year", "add_semester", "assign_lecturer"], "lookups": lookups, "enrollments": enrollments,
-            "students": [dict(p, programme=self.references["programmes"][p["programme_id"]]["name"])
+            "students": [dict(
+                p,
+                programme=self.references["programmes"][p["programme_id"]]["name"],
+                department=self.references["departments"][1]["name"],
+            )
                          for p in self.people.values()],
             "courses": [dict(c, department=self.references["departments"][c["department_id"]]["name"])
                         for c in self.catalogue.values()],
@@ -81,15 +89,74 @@ class PreviewPortal(Portal):
             raise PortalError("That identifier already exists.", 409)
 
     def change(self, action, f):
-        if any(value == "" for value in f.values()):
+        if any(value == "" for key, value in f.items()
+               if key not in {"email", "phone_number", "admitted_on"}):
             raise PortalError("Please complete all required fields.")
         record_id = f["id"] if "id" in f else next(self.ids)
         if action in {"add_student", "edit_student"}:
             self.references["programmes"][f["programme"]]
+            email = f.get("email", "").strip()
+            if not email:
+                raise PortalError("Enter an email address.")
+            if (email.count("@") != 1 or any(character.isspace() for character in email)
+                    or email.startswith("@") or email.endswith("@")
+                    or "." not in email.rsplit("@", 1)[1]):
+                raise PortalError("Enter a valid email address.")
+            study_level = f.get("study_level")
+            if not isinstance(study_level, int) or study_level <= 0:
+                raise PortalError("Enter a Semester.")
+            phone = f.get("phone_number", "").strip()
+            if not phone:
+                raise PortalError("Enter a phone number.")
+            normalized_phone = phone.replace(" ", "").replace("-", "")
+            if (
+                len(normalized_phone) == 9 and normalized_phone.isascii()
+                and normalized_phone.isdigit() and normalized_phone.startswith("0")
+            ):
+                normalized_phone = "+232" + normalized_phone[1:]
+            elif (
+                len(normalized_phone) == 8 and normalized_phone.isascii()
+                and normalized_phone.isdigit() and not normalized_phone.startswith("0")
+            ):
+                normalized_phone = "+232" + normalized_phone
+            if not (
+                normalized_phone.startswith("+232")
+                and len(normalized_phone) == 12
+                and normalized_phone[4:].isascii()
+                and normalized_phone[4:].isdigit()
+                and not normalized_phone[4:].startswith("0")
+            ):
+                raise PortalError("Enter 8 local digits without the leading zero.")
+            admitted_on = f.get("admitted_on", "")
+            if not admitted_on:
+                raise PortalError("Enter an admission date.")
+            try:
+                parsed_admission_date = date.fromisoformat(admitted_on)
+            except ValueError:
+                raise PortalError("Enter the admission date as YYYY-MM-DD.") from None
+            if parsed_admission_date.isoformat() != admitted_on:
+                raise PortalError("Enter the admission date as YYYY-MM-DD.")
             if action == "add_student":
                 self.unique(self.people, "number", f["number"])
-                self.people[record_id] = {"id": record_id, "number": f["number"], "status": "active"}
-            self.people[record_id].update(name=f["name"], programme_id=f["programme"], version=str(next(self.versions)))
+                self.people[record_id] = {
+                    "id": record_id, "number": f["number"], "status": "active",
+                }
+            update = {
+                "programme_id": f["programme"],
+                "gender": f["gender"],
+                "email": email,
+                "study_level": study_level,
+                "phone_number": normalized_phone or None,
+                "version": str(next(self.versions)),
+            }
+            update["admitted_on"] = admitted_on
+            if "first_name" in f and "last_name" in f:
+                update.update(
+                    first_name=f["first_name"],
+                    last_name=f["last_name"],
+                    name=f"{f['first_name']} {f['last_name']}",
+                )
+            self.people[record_id].update(update)
         elif action == "deactivate_student":
             self.people[record_id]["status"] = "inactive"
         elif action == "delete_student":

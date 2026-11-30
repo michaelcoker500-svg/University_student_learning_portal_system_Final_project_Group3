@@ -64,7 +64,7 @@ Preview opens with fictional records in memory and resets when you close it. To 
 ## Check student changes
 
 1. Two staff members sign in, open **Students** and find an existing student by official ID or part of their name.
-2. On the frontend PC select **Add student**. Use an unused test ID such as `G3-TEST-001`, a fictional name and an active programme. The writer refreshes after commit. The other open GUI polls every four seconds. While a modal form is open, background display updates wait.
+2. On the frontend PC select **Add student**. Use an unused test ID such as `G3-TEST-001`, fictional given and family names, a gender, an active programme, an email address, Semester, Phone Number and Admission Date. Enter the eight local phone digits after the fixed `+232` prefix, without a leading zero. The writer refreshes after commit. The other open GUI polls for updates. While a modal form is open, background display updates wait.
 3. In pgAdmin run the query below. Re-run it after each change. A pgAdmin result grid shows the result from its last execution.
 4. Select the test row and **Edit student**. Try a committed change to its name from pgAdmin as well. See the guide for the exact SQL.
 5. Delete the fictional record. Search for its ID again and re-run the query. Both should be empty. The original 45 remain when the team has only changed the test row.
@@ -109,17 +109,22 @@ The service accepts JSON with Content-Type application/json. After login, send t
 | POST /login | username, password | token |
 | POST /snapshot | {} | user, actions, students, courses, enrollments and lookups |
 | POST /audit_log | limit, offset | Staff-only page of persistent audit entries and total count |
-| POST /add_student | number, name, programme | id |
-| POST /edit_student | id, name, programme, version | id |
+| POST /student_gender_options | {} | Male and Female options for authorized student managers |
+| POST /add_student | number, first_name, last_name, programme, gender, email, study_level, phone_number, admitted_on | internal id |
+| POST /edit_student | id, programme, version, email, study_level, phone_number, admitted_on, optional first_name, last_name and gender | internal id |
 | POST /deactivate_student | id | id |
 | POST /delete_student | id | id |
 | POST /logout | {} | {} |
 
-`number` is the official student ID, a string. `id` is the database's internal integer. `programme` in write requests is an integer from `lookups.programmes`. Each student in a snapshot supplies `id, number, name, programme_id, programme, status, version`. Pass the last-read version back unchanged on edit. Search filters the current role-scoped snapshot in the GUI. Existing code also supports courses, offerings, academic periods, enrolments and lesson progress.
+`number` is the official student ID, a string. `id` is the database's internal integer. `programme` in write requests is an integer from `lookups.programmes`. New student requests require `number, first_name, last_name, programme, gender, email, study_level, phone_number` and `admitted_on`. Email must be non-empty and valid. The UI shows `+232` as a fixed phone prefix and sends the full number, for example `+23276123456`; the local entry must be eight digits without a leading zero. Edit requests retain the internal `id` and last-read `version`; email, `study_level`, phone number and admission date are required, while names and gender may be included for update. The UI labels the existing `study_level` API/database value **Semester** without renaming the field. `admitted_on` uses the existing profile-details date column and `YYYY-MM-DD` representation. The `student_gender_options` operation returns exactly Male and Female to accounts permitted to add or edit students.
+
+Student snapshot records include the existing ID, display name, programme, status and version plus the available first/last names, department, gender, `study_level`, email, admission date and phone number. Department is derived from the programme. The tracked database migration does not add a phone-number column; the service reads and writes phone numbers only when the installed `uslp.students` relation already supports that field. Otherwise, a phone submission returns an explicit backend schema support error; no database field is created by the frontend. **Semester** is the display label for `study_level`; it is not a new database field. The profile lists enrolments returned in the authenticated snapshot. Search, filters and sorting operate on the loaded role-scoped snapshot; the API does not provide student-directory pagination.
+
+The database schema recognizes `active`, `inactive`, `suspended` and `graduated` statuses, but the service currently exposes only the existing `deactivate_student` operation. It does not expose a reactivation or graduation operation. Student deletion remains a separate permission-gated operation and is rejected for records linked to accounts or enrolment history.
 
 The audit endpoint returns at most 200 records per request, newest first, with `id`, `occurred_at`, `actor_user_id`, `actor_username`, `actor_name`, `database_user`, `table_name`, `record_key`, `operation`, `old_data` and `new_data`. Staff accounts can page with `limit` (default 50) and `offset` (default 0). Other roles receive HTTP 403. The dashboard audit view reads this endpoint, so committed records remain available after sign-out and across sessions.
 
-On an already configured backend host, rerun `python -m backend.setup_portal` once after updating the project. Setup grants the runtime service account read access to the existing audit table; no table or migration change is needed.
+On an already configured backend host, rerun `python -m backend.setup_portal` once after updating the project. Setup applies the existing student-profile migration and grants the runtime service account the profile-detail access needed for student registration and edits.
 
 A failed action returns an error string and HTTP status. Handle 400 for invalid input, 401 for a missing or expired session, 403 for permissions, 409 for conflicting data, and 503 for service or database availability. After an interrupted write, refresh and search before retrying.
 

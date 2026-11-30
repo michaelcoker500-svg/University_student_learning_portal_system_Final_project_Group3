@@ -44,8 +44,13 @@ class Student(Record):
     version: str
 
     gender: str | None = None
+    first_name: str | None = None
+    last_name: str | None = None
+    department: str | None = None
+    study_level: int | None = None
     email: str | None = None
     phone_number: str | None = None
+    admitted_on: str | None = None
     roster_number: int | None = None
 
     @classmethod
@@ -60,12 +65,36 @@ class Student(Record):
     def _from_profile_row(cls, row):
         values = dict(row)
         values.setdefault("gender", None)
+        values.setdefault("first_name", None)
+        values.setdefault("last_name", None)
+        values.setdefault("department", None)
+        values.setdefault("study_level", None)
         values.setdefault("email", None)
         values.setdefault("phone_number", values.get("phone"))
+        values.setdefault("admitted_on", None)
         return super().from_row(values)
 
     def cells(self):
-        return [self.cell(self.roster_number), self.number, self.name, self.cell(self.gender), self.programme, self.status.title()]
+        contact_email = self.email.strip() if self.email and self.email.strip() else "Not provided"
+        contact_phone = (
+            self.phone_number.strip()
+            if self.phone_number and self.phone_number.strip()
+            else "Not provided"
+        )
+        return [
+            self.cell(self.roster_number),
+            self.number,
+            self.name,
+            self.first_name or "Not provided",
+            self.last_name or "Not provided",
+            self.cell(self.gender),
+            self.department or "Not provided",
+            self.programme,
+            self.cell(self.study_level),
+            contact_email,
+            contact_phone,
+            self.status.title(),
+        ]
 
 
 @dataclass

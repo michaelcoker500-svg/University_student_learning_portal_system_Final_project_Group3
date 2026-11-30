@@ -145,12 +145,17 @@ def snapshot(conn, who):
         students = rows(
             conn,
             f"""
-            SELECT s.student_id AS id,s.student_number AS number,s.roster_number,d.full_name AS name,d.gender,
+            SELECT s.student_id AS id,s.student_number AS number,s.roster_number,d.full_name AS name,
+                   d.first_name,d.last_name,d.gender,d.department_name AS department,d.study_level,d.email,
+                   to_jsonb(student_row)->>'phone_number' AS phone_number,
+                   student_details.admitted_on::text AS admitted_on,
                    s.programme_id,d.programme_name AS programme,s.status,s.updated_at::text AS version
             FROM (SELECT student_id, student_number, programme_id, status, updated_at,
                          row_number() OVER (ORDER BY student_id) AS roster_number
                   FROM uslp_portal.students) s
             JOIN uslp.v_student_directory d USING(student_id)
+            LEFT JOIN uslp.students student_row USING(student_id)
+            LEFT JOIN uslp.student_profile_details student_details USING(student_id)
             WHERE {STUDENT_SCOPE} ORDER BY s.roster_number
         """,
             **who.read_scope("students"),
@@ -267,23 +272,8 @@ def audit_log(conn, who, limit=50, offset=0):
     return {"entries": entries, "total": total, "limit": limit, "offset": offset}
 
 
-def _students_has_full_name(conn):
-    result = one(
-        conn,
-        """
-        SELECT EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'uslp'
-              AND table_name = 'students'
-              AND column_name = 'full_name'
-        ) AS present
-        """,
-    )
-    return result["present"]
-
-
 STUDENT_GENDERS = ("Male", "Female")
+_UNSET = object()
 
 
 def student_gender_options(conn, who):
@@ -298,80 +288,124 @@ def checked_student_gender(value):
     return value
 
 
-def add_student(
-    conn, who, number, name=None, programme=None, *,
-    first_name=None, last_name=None, email=None,
-    phone_number=None, study_level=None, admitted_on=None, gender=None,
-):
-    from datetime import date
+def _student_phone_column_nullable(conn):
+    found = rows(
+        conn,
+        """
+        SELECT is_nullable
+        FROM information_schema.columns
+        WHERE table_schema = 'uslp'
+          AND table_name = 'students'
+          AND column_name = 'phone_number'
+        """,
+    )
+    return found[0]["is_nullable"] if found else None
 
-    if not all((first_name, last_name, email, phone_number, study_level, admitted_on)):
-        raise PortalError(
-            "To add a student, enter given names, surname, email, "
-            "Sierra Leone phone number, study level and admission date."
-        )
 
-    first = label(first_name, 80)
-    last = label(last_name, 80)
-
-    phone = str(phone_number).strip().replace(" ", "").replace("-", "")
-    if len(phone) == 9 and phone.startswith("0"):
+def optional_phone_number(value):
+    if value is None or value == "":
+        return None
+    phone = label(value, 32).replace(" ", "").replace("-", "")
+    if len(phone) == 9 and phone.isascii() and phone.isdigit() and phone.startswith("0"):
         phone = "+232" + phone[1:]
-    elif len(phone) == 8 and phone.isdigit():
+    elif len(phone) == 8 and phone.isascii() and phone.isdigit() and not phone.startswith("0"):
         phone = "+232" + phone
-
     if not (
         phone.startswith("+232")
         and len(phone) == 12
         and phone[4:].isascii()
         and phone[4:].isdigit()
+        and not phone[4:].startswith("0")
     ):
-        raise PortalError("Enter a Sierra Leone phone number with 8 digits after +232.")
+        raise PortalError("Enter 8 local digits without the leading zero.")
+    return phone
 
+
+def required_phone_number(value):
+    phone = optional_phone_number(value)
+    if phone is None:
+        raise PortalError("Enter a phone number.")
+    return phone
+
+
+def required_admission_date(value):
+    if value is None or value == "":
+        raise PortalError("Enter an admission date.")
     try:
-        admission_date = date.fromisoformat(str(admitted_on))
+        date_text = str(value)
+        parsed_date = date.fromisoformat(date_text)
     except ValueError:
         raise PortalError("Enter the admission date as YYYY-MM-DD.") from None
+    if parsed_date.isoformat() != date_text:
+        raise PortalError("Enter the admission date as YYYY-MM-DD.")
+    return parsed_date
 
-    columns = (
-        "student_id, programme_id, first_name, last_name, "
-        "email, phone_number, study_level, admitted_on, gender"
-    )
-    values = (
-        ":number, :programme, :first_name, :last_name, "
-        ":email, :phone_number, :study_level, :admitted_on, :gender"
-    )
-    params = {
-        "number": label(number, 40),
-        "programme": positive(programme),
-        "first_name": first,
-        "last_name": last,
-        "email": label(email, 254),
-        "phone_number": phone,
-        "study_level": positive(study_level),
-        "admitted_on": admission_date,
-        "gender": checked_student_gender(gender),
-    }
 
-    if _students_has_full_name(conn):
-        columns += ", full_name"
-        values += ", :full_name"
-        params["full_name"] = f"{first} {last}"
+def add_student(
+    conn, who, number, name=None, programme=None, *,
+    first_name=None, last_name=None, email, study_level,
+    admitted_on, gender=None, phone_number,
+):
+    if first_name is not None or last_name is not None:
+        first = label(first_name, 80)
+        last = label(last_name, 80)
+        full_name = f"{first} {last}"
+    else:
+        first = last = None
+        full_name = label(name, 240)
 
-    return one(
+    email_value = required_email(email)
+    level = positive(study_level, 32767)
+    admission_date = required_admission_date(admitted_on)
+
+    phone_column_nullable = _student_phone_column_nullable(conn)
+    phone_value = required_phone_number(phone_number)
+    if phone_column_nullable is None:
+        raise PortalError(
+            "The installed database does not store student phone numbers; backend schema support is required."
+        )
+
+    columns = "student_number, programme_id, full_name, gender"
+    values = ":number, :programme, :full_name, :gender"
+    if phone_column_nullable is not None:
+        columns += ", phone_number"
+        values += ", :phone_number"
+
+    student = one(
         conn,
         f"""
         INSERT INTO uslp.students ({columns})
         VALUES ({values})
-        RETURNING student_number AS id
+        RETURNING student_id AS id
         """,
-        **params,
+        number=label(number, 40),
+        programme=positive(programme),
+        full_name=full_name,
+        gender=checked_student_gender(gender),
+        **({"phone_number": phone_value} if phone_column_nullable is not None else {}),
     )
+    one(
+        conn,
+        """
+        INSERT INTO uslp.student_profile_details
+            (student_id, first_name, last_name, email, study_level, admitted_on)
+        VALUES (:id, :first_name, :last_name, :email, :study_level, :admitted_on)
+        RETURNING student_id AS id
+        """,
+        id=student["id"],
+        first_name=first,
+        last_name=last,
+        email=email_value,
+        study_level=level,
+        admitted_on=admission_date,
+    )
+    return student
 
 
 def edit_student(
     conn, who, id, name=None, programme=None, version=None, *,
-    first_name=None, last_name=None, gender=None,
+    first_name=None, last_name=None, gender=None, email, study_level,
+    admitted_on, phone_number,
 ):
     params = {
         "id": positive(id),
@@ -383,44 +417,89 @@ def edit_student(
         params["gender"] = checked_student_gender(gender)
         assignments.append("gender = :gender")
 
-    if first_name is not None or last_name is not None:
-        first = label(first_name, 80)
-        last = label(last_name, 80)
-        params.update(first_name=first, last_name=last)
-        assignments.extend(["first_name = :first_name", "last_name = :last_name"])
+    email_value = required_email(email)
+    level = positive(study_level, 32767)
+    admission_date = required_admission_date(admitted_on)
+    phone_column_nullable = _student_phone_column_nullable(conn)
+    phone_value = required_phone_number(phone_number)
+    if phone_column_nullable is None:
+        raise PortalError(
+            "The installed database does not store student phone numbers; backend schema support is required."
+        )
+    assignments.append("phone_number = :phone_number")
+    params["phone_number"] = phone_value
 
-        if _students_has_full_name(conn):
-            assignments.append("full_name = :full_name")
-            params["full_name"] = f"{first} {last}"
+    profile_first = profile_last = None
+    if first_name is not None or last_name is not None:
+        profile_first = label(first_name, 80)
+        profile_last = label(last_name, 80)
+        assignments.append("full_name = :full_name")
+        params["full_name"] = f"{profile_first} {profile_last}"
 
     elif name is not None:
-        # Older screens send a single display name, even for a programme-only edit.
         current = one(
             conn,
-            """
-            SELECT COALESCE(
-                to_jsonb(s)->>'full_name',
-                concat_ws(' ', s.first_name, s.last_name)
-            ) AS display_name
-            FROM uslp.students s
-            WHERE s.student_number = :id
-            """,
+            "SELECT full_name::text AS display_name FROM uslp.students WHERE student_id = :id",
             id=params["id"],
         )
         if label(name, 240) != current["display_name"]:
             raise PortalError("To change a name, enter given names and surname separately.")
 
-    return one(
+    updated = one(
         conn,
         f"""
         UPDATE uslp.students
-        SET {", ".join(assignments)}
-        WHERE student_number = :id
+        SET {", ".join(assignments)}, updated_at = CURRENT_TIMESTAMP
+        WHERE student_id = :id
           AND updated_at::text = :version
-        RETURNING student_number AS id
+        RETURNING student_id AS id
         """,
         **params,
     )
+
+    conn.execute(
+        text("""
+            INSERT INTO uslp.student_profile_details
+                (student_id, first_name, last_name, email, study_level, admitted_on)
+            VALUES (:id, :first_name, :last_name, :email, :study_level, :admitted_on)
+            ON CONFLICT (student_id) DO UPDATE SET
+                first_name = COALESCE(EXCLUDED.first_name, uslp.student_profile_details.first_name),
+                last_name = COALESCE(EXCLUDED.last_name, uslp.student_profile_details.last_name),
+                email = EXCLUDED.email,
+                study_level = EXCLUDED.study_level,
+                admitted_on = EXCLUDED.admitted_on
+        """),
+        {
+            "id": updated["id"],
+            "first_name": profile_first,
+            "last_name": profile_last,
+            "email": email_value,
+            "study_level": level,
+            "admitted_on": admission_date,
+        },
+    )
+    return updated
+
+
+def optional_email(value):
+    if value is None or value == "":
+        return None
+    address = label(value, 254)
+    if (
+        address.count("@") != 1
+        or any(character.isspace() for character in address)
+        or address.startswith("@")
+        or address.endswith("@")
+        or "." not in address.rsplit("@", 1)[1]
+    ):
+        raise PortalError("Enter a valid email address.")
+    return address
+
+
+def required_email(value):
+    if not isinstance(value, str) or not value.strip():
+        raise PortalError("Enter an email address.")
+    return optional_email(value)
 
 def deactivate_student(conn, who, id):
     return one(

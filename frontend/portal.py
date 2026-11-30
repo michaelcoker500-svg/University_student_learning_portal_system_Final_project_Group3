@@ -670,6 +670,15 @@ class LoginPage(QWidget):
         main_layout.addWidget(branding_panel, 42)
         main_layout.addWidget(login_panel, 42)
 
+def phone_local_part(value):
+    phone = str(value or "").strip().replace(" ", "").replace("-", "")
+    if phone.startswith("+232"):
+        return phone[4:]
+    if len(phone) == 9 and phone.startswith("0"):
+        return phone[1:]
+    return phone
+
+
 class RecordForm(AnimatedDialog):
     """Build a labelled form. Each dropdown retains the database ID of its selection."""
 
@@ -688,6 +697,18 @@ class RecordForm(AnimatedDialog):
         field.setMaxLength(limit)
         field.setPlaceholderText(placeholder)
         self.layout.addRow(caption, field)
+        self.inputs[key] = field
+
+    def phone(self, key, caption, value=""):
+        field = QLineEdit(str(value))
+        field.setMaxLength(8)
+        field.setPlaceholderText("8 local digits")
+        prefix = QLabel("+232")
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(prefix)
+        row.addWidget(field, 1)
+        self.layout.addRow(caption, row)
         self.inputs[key] = field
 
     def number(self, key, caption, value, maximum, optional=False):
@@ -756,9 +777,12 @@ class StudentProfileDialog(AnimatedDialog):
         for label, value in (
             ("Official student ID", student.number),
             ("Programme", student.programme),
+            ("Department", student.department or "Not provided"),
+            ("Semester", student.cell(student.study_level)),
             ("Gender", student.cell(student.gender)),
-            ("Email", student.cell(student.email)),
-            ("Phone", student.cell(student.phone_number)),
+            ("Email", student.email.strip() if student.email and student.email.strip() else "Not provided"),
+            ("Phone Number", student.phone_number.strip()
+             if student.phone_number and student.phone_number.strip() else "Not provided"),
             ("Status", student.status.title()),
         ):
             details.addRow(label, QLabel(value))
@@ -1077,12 +1101,25 @@ class AuditLogDialog(AnimatedDialog):
 
 
 HEADERS = {
-    "students": ["Student No.", "Official Student ID", "Full name", "Gender", "Programme", "Status"],
+    "students": [
+        "Student No.", "Official Student ID", "Full name", "First name", "Last name",
+        "Gender", "Department", "Programme", "Semester", "Email", "Phone Number",
+        "Student Status",
+    ],
     "courses": ["Code", "Course", "Credit units", "Department", "Semesters with enrolments",
                 "Assigned lecturer", "Status"],
     "enrollments": ["Enrolment ID", "Student ID", "Student name", "Course name", "Course code",
                     "Academic year", "Semester", "Enrolment date", "Status"],
 }
+
+
+class RecordTableItem(QTableWidgetItem):
+    def __lt__(self, other):
+        left, right = self.text(), other.text()
+        if left.isdecimal() and right.isdecimal():
+            return int(left) < int(right)
+        return left.casefold() < right.casefold()
+
 
 BUTTONS = {
     "students": [
@@ -1363,6 +1400,7 @@ class DashboardPage(QWidget):
         self.theme_mode = str(QApplication.instance().property("uslpTheme") or "light")
         self.activities = []
         self.tables, self.searches, self.status_filters, self.department_filters = {}, {}, {}, {}
+        self.programme_filters = {}
         self.course_filters, self.semester_filters, self.year_filters = {}, {}, {}
         self.quick_buttons = {}
         self.empty_states = {}
@@ -2214,9 +2252,17 @@ class DashboardPage(QWidget):
             status_filter = QComboBox()
             status_filter.setAccessibleName("Filter students by status")
             status_filter.addItem("All statuses", "all")
-            status_filter.addItem("Active", "active")
-            status_filter.addItem("Inactive", "inactive")
             search_bar.addWidget(status_filter)
+            department_filter = QComboBox()
+            department_filter.setAccessibleName("Filter students by department")
+            department_filter.addItem("All departments", "all")
+            self.department_filters[key] = department_filter
+            search_bar.addWidget(department_filter)
+            programme_filter = QComboBox()
+            programme_filter.setAccessibleName("Filter students by programme")
+            programme_filter.addItem("All programmes", "all")
+            self.programme_filters[key] = programme_filter
+            search_bar.addWidget(programme_filter)
         elif key == "enrollments":
             course_filter = QComboBox()
             course_filter.setAccessibleName("Filter enrolments by course")
@@ -2290,11 +2336,19 @@ class DashboardPage(QWidget):
         table.setCornerButtonEnabled(False)
         layout.addWidget(table)
         self.tables[key], self.searches[key] = table, search
+        if key == "students":
+            table.setSortingEnabled(True)
         if status_filter is not None:
             self.status_filters[key] = status_filter
             status_filter.currentIndexChanged.connect(lambda _index: self.filter_table(key, search.text()))
             if key == "students":
                 table.cellDoubleClicked.connect(lambda _row, _column: self.view_selected_student())
+                department_filter.currentIndexChanged.connect(
+                    lambda _index: self.filter_table(key, search.text())
+                )
+                programme_filter.currentIndexChanged.connect(
+                    lambda _index: self.filter_table(key, search.text())
+                )
         if key == "enrollments":
             for selector in (course_filter, year_filter, semester_filter, status_filter):
                 selector.currentIndexChanged.connect(lambda _index: self.filter_table(key, search.text()))
@@ -2354,10 +2408,11 @@ class DashboardPage(QWidget):
         return page
 
     def display(self):
+        self.refresh_student_filters()
         for key, table in self.tables.items():
             sort_column = table.horizontalHeader().sortIndicatorSection()
             sort_order = table.horizontalHeader().sortIndicatorOrder()
-            sortable = key in {"courses", "enrollments"}
+            sortable = key in {"students", "courses", "enrollments"}
             if sortable:
                 table.setSortingEnabled(False)
             current = table.item(table.currentRow(), 0) if table.currentRow() >= 0 else None
@@ -2379,7 +2434,7 @@ class DashboardPage(QWidget):
                 else:
                     cells = record.cells()
                 for j, value in enumerate(cells):
-                    item = QTableWidgetItem(value)
+                    item = RecordTableItem(value)
 
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignLeft |
@@ -2681,6 +2736,33 @@ class DashboardPage(QWidget):
         )
         self.filter_table("enrollments", self.searches["enrollments"].text())
 
+    def refresh_student_filters(self):
+        status_filter = self.status_filters.get("students")
+        if status_filter is None:
+            return
+        students = list(self.portal.students.values())
+        self._replace_combo_options(
+            status_filter,
+            "All statuses",
+            [(status.title(), status.casefold())
+             for status in sorted({student.status for student in students}, key=str.casefold)],
+        )
+        self._replace_combo_options(
+            self.department_filters["students"],
+            "All departments",
+            [(department, department.casefold())
+             for department in sorted(
+                 {student.department for student in students if student.department},
+                 key=str.casefold,
+             )],
+        )
+        self._replace_combo_options(
+            self.programme_filters["students"],
+            "All programmes",
+            [(programme, programme.casefold())
+             for programme in sorted({student.programme for student in students}, key=str.casefold)],
+        )
+
     def filter_table(self, key, value):
         table = self.tables[key]
         query = value.casefold().strip()
@@ -2689,7 +2771,7 @@ class DashboardPage(QWidget):
             cells = [table.item(i, j).text() for j in range(table.columnCount()) if table.item(i, j)]
             matches_query = query in " ".join(cells).casefold()
             status_filter = self.status_filters.get(key)
-            status_column = 8 if key == "enrollments" else 4
+            status_column = 8 if key == "enrollments" else HEADERS["students"].index("Student Status")
             matches_status = (
                 status_filter is None
                 or status_filter.currentData() == "all"
@@ -2699,7 +2781,20 @@ class DashboardPage(QWidget):
             department_filter = self.department_filters.get(key)
             matches_department = (
                 department_filter is None or department_filter.currentData() == "all"
-                or (table.item(i, 3) and table.item(i, 3).text().casefold() == department_filter.currentData())
+                or (
+                    table.item(i, HEADERS[key].index("Department"))
+                    and table.item(i, HEADERS[key].index("Department")).text().casefold()
+                    == department_filter.currentData()
+                )
+            )
+            programme_filter = self.programme_filters.get(key)
+            matches_programme = (
+                programme_filter is None or programme_filter.currentData() == "all"
+                or (
+                    table.item(i, HEADERS[key].index("Programme"))
+                    and table.item(i, HEADERS[key].index("Programme")).text().casefold()
+                    == programme_filter.currentData()
+                )
             )
             course_filter = self.course_filters.get(key)
             matches_course = (
@@ -2717,7 +2812,7 @@ class DashboardPage(QWidget):
                 or (table.item(i, 6) and table.item(i, 6).text().casefold() == semester_filter.currentData())
             )
             visible = (matches_query and matches_status and matches_department
-                       and matches_course and matches_year and matches_semester)
+                       and matches_programme and matches_course and matches_year and matches_semester)
             table.setRowHidden(i, not visible)
             visible_rows += int(visible)
         empty = self.empty_states.get(key)
@@ -3085,46 +3180,43 @@ class DashboardPage(QWidget):
         extra = {}
         if action in ("add_student", "edit_student"):
             student = self.selected("students") if action == "edit_student" else None
-            if not self.portal.preview:
-                choices = self.portal.request("student_gender_options")["options"]
-                current = getattr(student, "gender", None) if student else None
-                prompt = f"Keep current value ({current})" if current else "Select gender"
-                form.choose("gender", "Gender", [{"id": None, "name": prompt}] + choices, current)
-                if current not in [choice["id"] for choice in choices]:
-                    form.inputs["gender"].setCurrentIndex(0)
-                if student is None:
-                    form.required_choice = form.inputs["gender"]
-
+            choices = self.portal.request("student_gender_options")["options"]
+            current = getattr(student, "gender", None) if student else None
+            form.choose("gender", "Gender", choices, current)
+            if current not in [choice["id"] for choice in choices]:
+                form.inputs["gender"].setCurrentIndex(-1)
+            form.required_choice = form.inputs["gender"]
 
             if student is None:
                 form.line("number", "Official student ID", limit=40)
                 form.line("first_name", "Given name(s)", limit=80)
                 form.line("last_name", "Surname", limit=80)
-                if not self.portal.preview:
-                    form.line("email", "Email address (required by current API)", limit=254)
-                    form.line(
-                        "phone_number", "Sierra Leone phone (required by current API)",
-                        placeholder="+232 followed by 8 digits", limit=32
-                    )
-                    form.number("study_level", "Study level", 1, 32767)
-                    form.line(
-                        "admitted_on", "Admission date",
-                        placeholder="YYYY-MM-DD", limit=10
-                    )
+                form.line("email", "Email address", limit=254)
+                form.number("study_level", "Semester", None, 32767, True)
+                form.phone("phone_number", "Phone Number")
+                form.line("admitted_on", "Admission Date", placeholder="YYYY-MM-DD", limit=10)
             else:
                 extra.update(id=student.id, version=student.version)
-                name_parts = student.name.rsplit(" ", 1)
                 form.line(
                     "first_name", "Given name(s)",
-                    name_parts[0] if len(name_parts) == 2 else student.name,
+                    student.first_name or "",
                     placeholder="Enter both names when changing the name",
                     limit=80
                 )
                 form.line(
                     "last_name", "Surname",
-                    name_parts[1] if len(name_parts) == 2 else "",
+                    student.last_name or "",
                     placeholder="Enter both names when changing the name",
                     limit=80
+                )
+                form.line("email", "Email address", student.email or "", limit=254)
+                form.number(
+                    "study_level", "Semester", student.study_level, 32767, True
+                )
+                form.phone("phone_number", "Phone Number", phone_local_part(student.phone_number))
+                form.line(
+                    "admitted_on", "Admission Date", student.admitted_on or "",
+                    placeholder="YYYY-MM-DD", limit=10
                 )
 
             form.choose(
@@ -3214,44 +3306,55 @@ class DashboardPage(QWidget):
             values["code"] = code
             values["title"] = title_value
 
-        if action == "edit_student":
-            if self.portal.preview:
-                entered_name = " ".join(
-                    part for part in (values.pop("first_name", "").strip(),
-                                      values.pop("last_name", "").strip()) if part
-                )
-                values["name"] = entered_name or student.name
-            elif not values["first_name"] and not values["last_name"]:
+        if action in ("add_student", "edit_student"):
+            first_name = values.get("first_name", "").strip()
+            last_name = values.get("last_name", "").strip()
+            if action == "add_student" and not values.get("number", "").strip():
+                QMessageBox.warning(self, "Student details", "Enter an official student ID.")
+                return None
+            if action == "add_student" and (not first_name or not last_name):
+                QMessageBox.warning(self, "Student details", "Enter both given name(s) and surname.")
+                return None
+            if action == "edit_student" and bool(first_name) != bool(last_name):
+                QMessageBox.warning(self, "Student details", "Enter both names or leave both unchanged.")
+                return None
+            if action == "edit_student" and not first_name and not last_name:
                 values.pop("first_name")
                 values.pop("last_name")
-        if action == "add_student" and self.portal.preview:
-            values["name"] = " ".join(
-                part for part in (values.pop("first_name", "").strip(),
-                                  values.pop("last_name", "").strip()) if part
-            )
-        if action in ("add_student", "edit_student"):
             email = values.get("email", "").strip()
-            if action == "add_student" and not self.portal.preview and not email:
-                QMessageBox.warning(self, "Student details", "The current portal API requires an email address.")
+            if not email:
+                QMessageBox.warning(self, "Student details", "Enter an email address.")
                 return None
-            if email and (email.count("@") != 1 or any(ch.isspace() for ch in email)
-                          or email.startswith("@") or email.endswith("@")):
-                QMessageBox.warning(self, "Student details", "Enter a valid email address or leave it blank.")
+            if (email.count("@") != 1 or any(ch.isspace() for ch in email)
+                    or email.startswith("@") or email.endswith("@")
+                    or "." not in email.rsplit("@", 1)[1]):
+                QMessageBox.warning(self, "Student details", "Enter a valid email address.")
+                return None
+            if not values.get("study_level"):
+                QMessageBox.warning(self, "Student details", "Enter a Semester.")
                 return None
             phone = values.get("phone_number", "").strip()
-            if action == "add_student" and not self.portal.preview and not phone:
-                QMessageBox.warning(self, "Student details", "The current portal API requires a phone number.")
+            if (
+                len(phone) != 8 or not phone.isascii() or not phone.isdigit()
+                or phone.startswith("0")
+            ):
+                QMessageBox.warning(
+                    self, "Student details",
+                    "Enter 8 local digits without the leading zero."
+                )
                 return None
-            if phone and (len([ch for ch in phone if ch.isdigit()]) < 7
-                          or any(not (ch.isdigit() or ch in "+()- ") for ch in phone)):
-                QMessageBox.warning(self, "Student details", "Enter a valid phone number or leave it blank.")
+            values["phone_number"] = "+232" + phone
+            admitted_on = values.get("admitted_on", "").strip()
+            try:
+                parsed_admission_date = datetime.strptime(admitted_on, "%Y-%m-%d")
+                if len(admitted_on) != 10 or parsed_admission_date.strftime("%Y-%m-%d") != admitted_on:
+                    raise ValueError
+            except ValueError:
+                QMessageBox.warning(
+                    self, "Student details", "Enter the admission date as YYYY-MM-DD."
+                )
                 return None
-            if action == "add_student" and not self.portal.preview:
-                try:
-                    datetime.strptime(values.get("admitted_on", ""), "%Y-%m-%d")
-                except ValueError:
-                    QMessageBox.warning(self, "Student details", "Enter the admission date as YYYY-MM-DD.")
-                    return None
+            values["admitted_on"] = admitted_on
 
         return dict(values, **extra)
 
