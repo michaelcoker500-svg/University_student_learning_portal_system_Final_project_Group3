@@ -10,7 +10,7 @@ from PyQt6.QtGui import QColor, QDesktopServices
 from PyQt6.QtWidgets import (
     QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
-    QInputDialog, QPushButton, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
+    QCheckBox, QInputDialog, QPushButton, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -62,6 +62,9 @@ class PreviewAssignments:
 
     def add(self, values):
         row = dict(values)
+        row.setdefault("allow_resubmissions", True)
+        row.setdefault("allow_multiple_files", True)
+        row.setdefault("max_submission_files", 3 if row["allow_multiple_files"] else 1)
         row["id"] = self.next_id
         row["created_at"] = datetime.now().isoformat(timespec="seconds")
         row["archived"] = row.get("status") == "Archived"
@@ -113,6 +116,12 @@ class AssignmentForm(QDialog):
         self.allowed = QLineEdit((current or {}).get("allowed_types", ".pdf, .docx"))
         self.max_size = QSpinBox(); self.max_size.setRange(1, 1000); self.max_size.setSuffix(" MB")
         self.max_size.setValue(int((current or {}).get("max_size_mb", 10)))
+        self.allow_resubmissions = QCheckBox("Allow resubmission in preview")
+        self.allow_resubmissions.setChecked((current or {}).get("allow_resubmissions", True))
+        self.allow_multiple = QCheckBox("Allow multiple files per attempt")
+        self.allow_multiple.setChecked((current or {}).get("allow_multiple_files", True))
+        self.max_files = QSpinBox(); self.max_files.setRange(1, 20)
+        self.max_files.setValue(int((current or {}).get("max_submission_files", 3)))
         self.files = QListWidget(); self._refresh_files()
         pick = QPushButton("Add attachments…"); pick.clicked.connect(self.choose_files)
         remove = QPushButton("Remove selected"); remove.clicked.connect(self.remove_file)
@@ -129,6 +138,9 @@ class AssignmentForm(QDialog):
         layout.addRow("Submission format", self.format)
         layout.addRow("Allowed file types", self.allowed)
         layout.addRow("Maximum attachment size", self.max_size)
+        layout.addRow("Resubmissions", self.allow_resubmissions)
+        layout.addRow("Multiple files", self.allow_multiple)
+        layout.addRow("Maximum files per attempt", self.max_files)
         layout.addRow("Selected attachments", self.files)
         layout.addRow(file_controls)
         hint = QLabel("Preview only · attachments and assignment changes stay in this temporary local session.")
@@ -199,7 +211,10 @@ class AssignmentForm(QDialog):
                     category=self.category.currentText(), issue_date=self.issue.date().toString("yyyy-MM-dd"),
                     deadline=self.deadline.date().toString("yyyy-MM-dd"), max_marks=self.marks.value(),
                     submission_format=self.format.text().strip(), allowed_types=self.allowed.text().strip(),
-                    max_size_mb=self.max_size.value(), attachments=list(self.paths)), None
+                    max_size_mb=self.max_size.value(), allow_resubmissions=self.allow_resubmissions.isChecked(),
+                    allow_multiple_files=self.allow_multiple.isChecked(),
+                    max_submission_files=self.max_files.value() if self.allow_multiple.isChecked() else 1,
+                    attachments=list(self.paths)), None
 
 
 class AssignmentWindow(QDialog):

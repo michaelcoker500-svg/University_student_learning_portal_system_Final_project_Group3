@@ -1589,12 +1589,14 @@ class DashboardPage(QWidget):
         lecturer_action = services.addAction("Lecturer directory")
         materials_action = services.addAction("Learning materials")
         assignments_action = services.addAction("Assignments")
+        submissions_action = services.addAction("Submissions")
         academic_action.triggered.connect(lambda: self.open_integrations("academic"))
         attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
         gradebook_action.triggered.connect(self.open_gradebook)
         lecturer_action.triggered.connect(lambda: self.open_integrations("lecturers"))
         materials_action.triggered.connect(self.open_learning_materials)
         assignments_action.triggered.connect(self.open_assignments)
+        submissions_action.triggered.connect(self.open_submissions)
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
         self.services_button.setMenu(services)
@@ -1880,6 +1882,10 @@ class DashboardPage(QWidget):
         assignments.clicked.connect(self.open_assignments)
         add_quick_button(assignments)
         self.quick_buttons["assignments"] = assignments
+        submissions = PortalButton("Submissions", "secondary")
+        submissions.clicked.connect(self.open_submissions)
+        add_quick_button(submissions)
+        self.quick_buttons["submissions"] = submissions
         refresh = PortalButton("Refresh overview", "secondary")
         refresh.setObjectName("quickButton")
         refresh.clicked.connect(self.refresh_overview)
@@ -2685,6 +2691,10 @@ class DashboardPage(QWidget):
     def open_assignments(self):
         from .assignments import AssignmentWindow
         AssignmentWindow(self, self.portal).exec()
+
+    def open_submissions(self):
+        from .submissions import SubmissionsWindow
+        SubmissionsWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
         """Preview uses local checks; live unread count is loaded from the inbox."""
