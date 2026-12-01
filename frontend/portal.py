@@ -1591,6 +1591,7 @@ class DashboardPage(QWidget):
         assignments_action = services.addAction("Assignments")
         submissions_action = services.addAction("Submissions")
         timetable_action = services.addAction("Timetable")
+        finance_action = services.addAction("School fees and finance")
         academic_action.triggered.connect(lambda: self.open_integrations("academic"))
         attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
         gradebook_action.triggered.connect(self.open_gradebook)
@@ -1599,6 +1600,7 @@ class DashboardPage(QWidget):
         assignments_action.triggered.connect(self.open_assignments)
         submissions_action.triggered.connect(self.open_submissions)
         timetable_action.triggered.connect(lambda checked=False: self.open_timetable())
+        finance_action.triggered.connect(lambda checked=False: self.open_finance())
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
         self.services_button.setMenu(services)
@@ -2701,6 +2703,10 @@ class DashboardPage(QWidget):
     def open_timetable(self):
         from .timetable import TimetableWindow
         TimetableWindow(self, self.portal).exec()
+
+    def open_finance(self):
+        from .finance import FinanceWindow
+        FinanceWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
         """Preview uses local checks; live unread count is loaded from the inbox."""
