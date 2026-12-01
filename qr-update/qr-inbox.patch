@@ -1,0 +1,327 @@
+--- a/backend/portal_service.py
++++ b/backend/portal_service.py
+@@ -13,6 +13,7 @@
+ from argon2.exceptions import InvalidHashError, VerificationError
+ from . import gradebook
+ from . import attendance
++from . import qr_attendance
+ from . import academic_reads
+ from .portal_data import student_gender_options
+ from .portal_data import ACTIONS, Access, PortalError, audit_log, snapshot
+@@ -105,7 +106,7 @@
+             if operation == "logout":
+                 del self.sessions[token]
+                 return {}
+-        if operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
++        if operation not in qr_attendance.OPERATIONS and operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
+             raise PortalError("Unknown portal action.", 404)
+         with self.engine.begin() as conn:
+             if (operation in {"snapshot", "audit_log"} or operation in gradebook.READS) or operation in attendance.OPERATIONS or operation in academic_reads.READS:
+@@ -117,6 +118,11 @@
+                 with self.lock:
+                     self.sessions.pop(token, None)
+                 raise
++            if operation in qr_attendance.OPERATIONS:
++                function = qr_attendance.OPERATIONS[operation]
++                require_fields(function, (conn, who), fields)
++                conn.execute(text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid":str(who.user_id)})
++                return function(conn, who, **fields)
+             if operation in academic_reads.OPERATIONS:
+                 function = academic_reads.OPERATIONS[operation]
+                 require_fields(function, (conn, who), fields)
+--- a/frontend/portal.py
++++ b/frontend/portal.py
+@@ -2527,11 +2527,12 @@
+             checks.append(f"{withdrawn} enrolment record(s) are withdrawn")
+         if missing_lessons:
+             checks.append(f"{missing_lessons} course(s) have no lesson total")
+-        self.notice_summary.setText(
++        if self.portal.preview or not getattr(self, "inbox_loaded", False):
++            self.notice_summary.setText(
+             "Record checks from this snapshot; the current API does not provide server notifications."
+         )
+-        self.notification_list.clear()
+-        self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
++            self.notification_list.clear()
++            self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
+         if hasattr(self, "enrollment_stat_values"):
+             self.enrollment_stat_values["total"].setText(str(len(enrollments)))
+             self.enrollment_stat_values["active"].setText(str(sum(
+@@ -2553,6 +2554,23 @@
+ 
+     def open_notifications(self):
+         """Open the dashboard and scroll to the notification section."""
++        if not self.portal.preview:
++            try:
++                inbox = self.portal.request("notifications", limit=50)
++            except PortalError as error:
++                self.handle_error(error)
++                return
++            self.notification_list.clear()
++            for entry in inbox["items"]:
++                status = "Unread" if entry["read_at"] is None else "Read"
++                self.notification_list.addItem(
++                    f"{status} · {entry['created_at']} · {entry['title']} — {entry['message']}"
++                )
++            if not inbox["items"]:
++                self.notification_list.addItem("Your inbox is empty.")
++            self.inbox_loaded = True
++            self.notice_summary.setText("Your latest 50 notifications.")
++            self.notification_button.setText(f"🔔 {inbox['unread']}")
+         self.show_page(0)
+         # Wait briefly for the dashboard page to become visible
+         QTimer.singleShot(
+@@ -2564,6 +2582,10 @@
+ 
+     def update_notification_badge(self):
+         """Show the number of notifications in the top bar."""
++        if not self.portal.preview:
++            if not getattr(self, "inbox_loaded", False):
++                self.notification_button.setText("🔔 Inbox")
++            return
+         no_notifications_message = (
+             "No items need attention in the loaded records."
+         )
+--- /dev/null
++++ b/backend/qr_attendance.py
+@@ -0,0 +1,95 @@
++import hashlib
++import secrets
++from datetime import timedelta
++from sqlalchemy import text
++from .attendance import OFFERINGS, write_scope
++from .portal_data import PortalError, positive
++
++
++def digest(token):
++    return hashlib.sha256(token.encode()).hexdigest()
++
++
++def managed(conn, who, sid):
++    sid = positive(sid)
++    if "attendance.record" not in who.permissions or not (who.staff or "Lecturer" in who.roles):
++        raise PortalError("Attendance recording permission required.", 403)
++    row = conn.execute(text(OFFERINGS + """
++        SELECT s.*,clock_timestamp() AS now FROM uslp.class_sessions s
++        JOIN offerings o USING(offering_id) WHERE s.class_session_id=:sid
++        AND o.team_access"""), {**write_scope(who), "sid":sid}).mappings().first()
++    if row is None:
++        raise PortalError("Session unavailable.", 404)
++    return row
++
++
++def open_qr_session(conn, who, class_session_id, present_minutes, token_minutes):
++    session = managed(conn, who, class_session_id)
++    positive(token_minutes, 1440)
++    positive(present_minutes, 1440)
++    now = session["now"]
++    if not session["starts_at"] <= now < session["ends_at"]:
++        raise PortalError("Open check-in during the scheduled class.")
++    token = secrets.token_urlsafe(32)
++    expires = min(session["ends_at"], now + timedelta(minutes=token_minutes))
++    conn.execute(text("""INSERT INTO uslp.qr_windows
++        (class_session_id,token_hash,present_until,expires_at) VALUES (:sid,:hash,:present,:expires)"""),
++        {"sid":class_session_id,"hash":digest(token),"expires":expires,
++         "present":min(session["ends_at"],session["starts_at"]+timedelta(minutes=present_minutes))})
++    return {"token":token,"expires_at":expires.isoformat()}
++
++
++def refresh_qr_token(conn, who, class_session_id, token_minutes):
++    managed(conn, who, class_session_id)
++    positive(token_minutes, 1440)
++    token = secrets.token_urlsafe(32)
++    expiry = conn.execute(text("""UPDATE uslp.qr_windows w SET token_hash=:hash,
++        expires_at=least(s.ends_at,clock_timestamp()+make_interval(mins=>:minutes))
++        FROM uslp.class_sessions s WHERE s.class_session_id=w.class_session_id
++        AND w.class_session_id=:sid AND w.closed_at IS NULL AND s.ends_at>clock_timestamp()
++        RETURNING w.expires_at"""), {"hash":digest(token),"minutes":token_minutes,"sid":class_session_id}).scalar()
++    if expiry is None:
++        raise PortalError("No open QR session.",409)
++    return {"token":token,"expires_at":expiry.isoformat()}
++
++
++def submit_qr_attendance(conn, who, token):
++    if "Student" not in who.roles or not who.read_scope("attendance")["student"]:
++        raise PortalError("Student attendance access required.",403)
++    if not isinstance(token,str) or len(token)!=43 or not token.isascii():
++        raise PortalError("Invalid QR token.",400)
++    params = {"hash":digest(token),"uid":who.user_id}
++    row = conn.execute(text("""SELECT w.*, e.enrollment_id FROM uslp.qr_windows w
++        JOIN uslp.class_sessions s USING(class_session_id)
++        JOIN uslp.enrollments e USING(offering_id) JOIN uslp.student_accounts a USING(student_id)
++        WHERE w.token_hash=:hash AND a.user_id=:uid AND e.status='enrolled'
++        AND e.enrolled_on <= (s.starts_at AT TIME ZONE 'UTC')::date FOR UPDATE OF w"""),params).mappings().first()
++    now = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
++    if row is None or row["closed_at"] or now >= row["expires_at"]:
++        raise PortalError("QR expired, replaced, closed or unavailable for your enrolment.",409)
++    status = "present" if now <= row["present_until"] else "late"
++    aid = conn.execute(text("""INSERT INTO uslp.attendance
++        (enrollment_id,class_session_id,status,recorded_by) VALUES (:eid,:sid,:status,:uid)
++        ON CONFLICT DO NOTHING RETURNING attendance_id"""),
++        {"eid":row["enrollment_id"],"sid":row["class_session_id"],"uid":who.user_id,"status":status}).scalar()
++    if aid is None:
++        raise PortalError("Attendance already recorded. Check your history.",409)
++    conn.execute(text("INSERT INTO uslp.qr_checkins(attendance_id) VALUES (:id)"),{"id":aid})
++    return {"attendance_id":aid,"status":status}
++
++
++def close_qr_session(conn, who, class_session_id):
++    managed(conn, who, class_session_id)
++    closed = conn.execute(text("""UPDATE uslp.qr_windows SET closed_at=clock_timestamp()
++        WHERE class_session_id=:sid AND closed_at IS NULL RETURNING closed_at"""),{"sid":class_session_id}).scalar()
++    if closed is None:
++        raise PortalError("No open QR session.",409)
++    result = conn.execute(text("""INSERT INTO uslp.attendance(enrollment_id,class_session_id,status,recorded_by)
++        SELECT e.enrollment_id,s.class_session_id,'absent',:uid FROM uslp.class_sessions s
++        JOIN uslp.enrollments e USING(offering_id) WHERE s.class_session_id=:sid AND e.status='enrolled'
++        AND e.enrolled_on <= (s.starts_at AT TIME ZONE 'UTC')::date ON CONFLICT DO NOTHING"""),
++        {"sid":class_session_id,"uid":who.user_id})
++    return {"absent_added":result.rowcount}
++
++
++OPERATIONS = {f.__name__:f for f in (open_qr_session,refresh_qr_token,submit_qr_attendance,close_qr_session)}
+--- /dev/null
++++ b/frontend/qr_portal.py
+@@ -0,0 +1,48 @@
++"""Group Three QR window. Run python -m frontend.qr_portal from the project root."""
++from getpass import getpass
++from .portal_client import Portal, PortalError, SAVED_PROFILE, DEFAULT_PROFILE
++
++
++def main():
++    portal = Portal(SAVED_PROFILE if SAVED_PROFILE.is_file() else DEFAULT_PROFILE)
++    portal.login(input("Portal username: ").strip(),getpass("Portal password: "))
++    try:
++        action = input("Choose open, refresh, scan or close: ").strip().lower()
++        if action == "scan":
++            token = input("Scan QR with a keyboard scanner or paste its decoded text: ").strip()
++            print(portal.request("submit_qr_attendance",token=token))
++            return
++        sid = int(input("Class session ID from Attendance: "))
++        if action == "close":
++            if input("Mark all remaining eligible students absent? Type CLOSE: ") == "CLOSE":
++                print(portal.request("close_qr_session",class_session_id=sid))
++            return
++        if action not in ("open","refresh"):
++            raise ValueError("Choose a listed action.")
++        import qrcode
++        from PyQt6.QtGui import QImage,QPixmap
++        from PyQt6.QtWidgets import QApplication,QLabel
++        fields = {"class_session_id":sid,"token_minutes":int(input("Token lifetime in minutes: "))}
++        if action == "open":
++            fields["present_minutes"] = int(input("Present window in minutes from scheduled start: "))
++        operation = "open_qr_session" if action=="open" else "refresh_qr_token"
++        result = portal.request(operation,**fields)
++        qr = qrcode.QRCode(box_size=8,border=4)
++        qr.add_data(result["token"])
++        bitmap = qr.make_image().convert("RGB")
++        app = QApplication([])
++        image = QImage(bitmap.tobytes(),bitmap.width,bitmap.height,bitmap.width*3,QImage.Format.Format_RGB888).copy()
++        window = QLabel()
++        window.setWindowTitle("Class check-in expires " + result["expires_at"])
++        window.setPixmap(QPixmap.fromImage(image))
++        window.show()
++        app.exec()
++    finally:
++        portal.logout()
++
++
++if __name__=="__main__":
++    try:
++        main()
++    except (PortalError,ValueError) as error:
++        raise SystemExit(str(error))
+--- /dev/null
++++ b/install_qr_database.py
+@@ -0,0 +1,15 @@
++from pathlib import Path
++from getpass import getpass
++import psycopg
++from psycopg import sql
++from backend.settings import read_connection
++
++cfg = read_connection()
++runtime = cfg["user"]
++print("Target:",cfg["dbname"],"on",cfg["host"])
++cfg.update(user=input("Database owner [postgres]: ") or "postgres",password=getpass("Owner password: "))
++with psycopg.connect(**cfg) as c:
++    c.execute(Path(__file__).with_name("qr.sql").read_text())
++    c.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE ON uslp.qr_windows TO {}").format(sql.Identifier(runtime)))
++    c.execute(sql.SQL("GRANT INSERT ON uslp.qr_checkins TO {}").format(sql.Identifier(runtime)))
++print("QR metadata installed.")
+--- /dev/null
++++ b/account_only.py
+@@ -0,0 +1,24 @@
++from getpass import getpass
++import psycopg
++from backend.setup_portal import add_account, ROLES
++from backend.settings import read_connection
++
++config = read_connection()
++print("Database:",config["dbname"],"on",config["host"])
++config.update(user=input("Database owner [postgres]: ").strip() or "postgres", password=getpass("Owner password: "))
++username = input("New portal username: ")
++name = input("Display name: ")
++print(", ".join(ROLES))
++role = input("Type the exact role: ").strip()
++profile = None
++if role in ("Student","Lecturer"):
++    profile = input("Official student number or lecturer staff number: ").strip()
++password = getpass("New portal password (12–256 characters): ")
++if password != getpass("Confirm portal password: "):
++    raise SystemExit("Passwords differ.")
++try:
++    with psycopg.connect(**config) as conn:
++        add_account(conn,username,name,role,password,profile)
++except (ValueError,psycopg.Error) as exc:
++    raise SystemExit(getattr(getattr(exc,"diag",None),"message_primary",None) or str(exc))
++print("Portal account created.")
+--- /dev/null
++++ b/export_audit.py
+@@ -0,0 +1,13 @@
++import csv
++from pathlib import Path
++import psycopg
++from backend.settings import read_connection
++
++with psycopg.connect(**read_connection()) as conn:
++    conn.execute("SET TRANSACTION READ ONLY")
++    cur = conn.execute(Path(__file__).with_name("qr_schema_audit.sql").read_text())
++    with open("uslp-schema-audit.csv","w",encoding="utf-8-sig",newline="") as output:
++        writer = csv.writer(output)
++        writer.writerow([c.name for c in cur.description])
++        writer.writerows(cur)
++print("Saved uslp-schema-audit.csv")
+--- /dev/null
++++ b/qr.sql
+@@ -0,0 +1,9 @@
++CREATE TABLE uslp.qr_windows (
++ class_session_id bigint PRIMARY KEY REFERENCES uslp.class_sessions,
++ token_hash text UNIQUE NOT NULL, present_until timestamptz NOT NULL,
++ expires_at timestamptz NOT NULL, closed_at timestamptz
++);
++CREATE TABLE uslp.qr_checkins (
++ attendance_id bigint PRIMARY KEY REFERENCES uslp.attendance,
++ checked_at timestamptz NOT NULL DEFAULT clock_timestamp()
++);
+--- /dev/null
++++ b/qr_schema_audit.sql
+@@ -0,0 +1,18 @@
++-- Run in the Query Tool connected to the live portal database. Metadata only.
++SELECT n.nspname AS schema_name, c.relname AS relation, 'column' AS kind,
++       a.attname::text AS name, format_type(a.atttypid,a.atttypmod) AS definition
++FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
++JOIN pg_attribute a ON a.attrelid=c.oid
++WHERE n.nspname IN ('uslp','uslp_portal') AND c.relkind IN ('r','p','v','m')
++  AND a.attnum>0 AND NOT a.attisdropped
++UNION ALL
++SELECT n.nspname,c.relname,'constraint',k.conname,pg_get_constraintdef(k.oid)
++FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
++WHERE n.nspname IN ('uslp','uslp_portal')
++UNION ALL
++SELECT schemaname,tablename,'index',indexname,indexdef FROM pg_indexes WHERE schemaname IN ('uslp','uslp_portal')
++UNION ALL
++SELECT n.nspname,c.relname,'trigger',t.tgname,pg_get_triggerdef(t.oid)
++FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
++WHERE NOT t.tgisinternal AND n.nspname IN ('uslp','uslp_portal')
++ORDER BY 1,2,3,4;

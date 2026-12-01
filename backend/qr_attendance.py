@@ -1,0 +1,95 @@
+import hashlib
+import secrets
+from datetime import timedelta
+from sqlalchemy import text
+from .attendance import OFFERINGS, write_scope
+from .portal_data import PortalError, positive
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def managed(conn, who, sid):
+    sid = positive(sid)
+    if "attendance.record" not in who.permissions or not (who.staff or "Lecturer" in who.roles):
+        raise PortalError("Attendance recording permission required.", 403)
+    row = conn.execute(text(OFFERINGS + """
+        SELECT s.*,clock_timestamp() AS now FROM uslp.class_sessions s
+        JOIN offerings o USING(offering_id) WHERE s.class_session_id=:sid
+        AND o.team_access"""), {**write_scope(who), "sid":sid}).mappings().first()
+    if row is None:
+        raise PortalError("Session unavailable.", 404)
+    return row
+
+
+def open_qr_session(conn, who, class_session_id, present_minutes, token_minutes):
+    session = managed(conn, who, class_session_id)
+    positive(token_minutes, 1440)
+    positive(present_minutes, 1440)
+    now = session["now"]
+    if not session["starts_at"] <= now < session["ends_at"]:
+        raise PortalError("Open check-in during the scheduled class.")
+    token = secrets.token_urlsafe(32)
+    expires = min(session["ends_at"], now + timedelta(minutes=token_minutes))
+    conn.execute(text("""INSERT INTO uslp.qr_windows
+        (class_session_id,token_hash,present_until,expires_at) VALUES (:sid,:hash,:present,:expires)"""),
+        {"sid":class_session_id,"hash":digest(token),"expires":expires,
+         "present":min(session["ends_at"],session["starts_at"]+timedelta(minutes=present_minutes))})
+    return {"token":token,"expires_at":expires.isoformat()}
+
+
+def refresh_qr_token(conn, who, class_session_id, token_minutes):
+    managed(conn, who, class_session_id)
+    positive(token_minutes, 1440)
+    token = secrets.token_urlsafe(32)
+    expiry = conn.execute(text("""UPDATE uslp.qr_windows w SET token_hash=:hash,
+        expires_at=least(s.ends_at,clock_timestamp()+make_interval(mins=>:minutes))
+        FROM uslp.class_sessions s WHERE s.class_session_id=w.class_session_id
+        AND w.class_session_id=:sid AND w.closed_at IS NULL AND s.ends_at>clock_timestamp()
+        RETURNING w.expires_at"""), {"hash":digest(token),"minutes":token_minutes,"sid":class_session_id}).scalar()
+    if expiry is None:
+        raise PortalError("No open QR session.",409)
+    return {"token":token,"expires_at":expiry.isoformat()}
+
+
+def submit_qr_attendance(conn, who, token):
+    if "Student" not in who.roles or not who.read_scope("attendance")["student"]:
+        raise PortalError("Student attendance access required.",403)
+    if not isinstance(token,str) or len(token)!=43 or not token.isascii():
+        raise PortalError("Invalid QR token.",400)
+    params = {"hash":digest(token),"uid":who.user_id}
+    row = conn.execute(text("""SELECT w.*, e.enrollment_id FROM uslp.qr_windows w
+        JOIN uslp.class_sessions s USING(class_session_id)
+        JOIN uslp.enrollments e USING(offering_id) JOIN uslp.student_accounts a USING(student_id)
+        WHERE w.token_hash=:hash AND a.user_id=:uid AND e.status='enrolled'
+        AND e.enrolled_on <= (s.starts_at AT TIME ZONE 'UTC')::date FOR UPDATE OF w"""),params).mappings().first()
+    now = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    if row is None or row["closed_at"] or now >= row["expires_at"]:
+        raise PortalError("QR expired, replaced, closed or unavailable for your enrolment.",409)
+    status = "present" if now <= row["present_until"] else "late"
+    aid = conn.execute(text("""INSERT INTO uslp.attendance
+        (enrollment_id,class_session_id,status,recorded_by) VALUES (:eid,:sid,:status,:uid)
+        ON CONFLICT DO NOTHING RETURNING attendance_id"""),
+        {"eid":row["enrollment_id"],"sid":row["class_session_id"],"uid":who.user_id,"status":status}).scalar()
+    if aid is None:
+        raise PortalError("Attendance already recorded. Check your history.",409)
+    conn.execute(text("INSERT INTO uslp.qr_checkins(attendance_id) VALUES (:id)"),{"id":aid})
+    return {"attendance_id":aid,"status":status}
+
+
+def close_qr_session(conn, who, class_session_id):
+    managed(conn, who, class_session_id)
+    closed = conn.execute(text("""UPDATE uslp.qr_windows SET closed_at=clock_timestamp()
+        WHERE class_session_id=:sid AND closed_at IS NULL RETURNING closed_at"""),{"sid":class_session_id}).scalar()
+    if closed is None:
+        raise PortalError("No open QR session.",409)
+    result = conn.execute(text("""INSERT INTO uslp.attendance(enrollment_id,class_session_id,status,recorded_by)
+        SELECT e.enrollment_id,s.class_session_id,'absent',:uid FROM uslp.class_sessions s
+        JOIN uslp.enrollments e USING(offering_id) WHERE s.class_session_id=:sid AND e.status='enrolled'
+        AND e.enrolled_on <= (s.starts_at AT TIME ZONE 'UTC')::date ON CONFLICT DO NOTHING"""),
+        {"sid":class_session_id,"uid":who.user_id})
+    return {"absent_added":result.rowcount}
+
+
+OPERATIONS = {f.__name__:f for f in (open_qr_session,refresh_qr_token,submit_qr_attendance,close_qr_session)}

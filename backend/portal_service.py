@@ -13,6 +13,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from . import gradebook
 from . import attendance
+from . import qr_attendance
 from . import academic_reads
 from .portal_data import student_gender_options
 from .portal_data import ACTIONS, Access, PortalError, audit_log, snapshot
@@ -112,7 +113,7 @@ class PortalService:
             if operation == "logout":
                 del self.sessions[token]
                 return {}
-        if operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
+        if operation not in qr_attendance.OPERATIONS and operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
             raise PortalError("Unknown portal action.", 404)
         with self.engine.begin() as conn:
             if (operation in {"snapshot", "audit_log"} or operation in gradebook.READS) or operation in attendance.OPERATIONS or operation in academic_reads.READS:
@@ -124,6 +125,11 @@ class PortalService:
                 with self.lock:
                     self.sessions.pop(token, None)
                 raise
+            if operation in qr_attendance.OPERATIONS:
+                function = qr_attendance.OPERATIONS[operation]
+                require_fields(function, (conn, who), fields)
+                conn.execute(text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid":str(who.user_id)})
+                return function(conn, who, **fields)
             if operation in academic_reads.OPERATIONS:
                 function = academic_reads.OPERATIONS[operation]
                 require_fields(function, (conn, who), fields)

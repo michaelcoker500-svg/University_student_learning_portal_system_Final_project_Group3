@@ -1553,6 +1553,11 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
+        if not self.portal.preview and ("create_class_session" in self.portal.actions or "Student" in self.portal.user["roles"]):
+            from .qr_dialog import QRDialog
+            qr_button = PortalButton("QR attendance", "secondary")
+            qr_button.clicked.connect(lambda: QRDialog(self, self.portal).exec())
+            bar.addWidget(qr_button)
         bar.addStretch()
         self.global_search = QLineEdit()
         self.global_search.setMaximumWidth(230)
@@ -2553,11 +2558,12 @@ class DashboardPage(QWidget):
             checks.append(f"{withdrawn} enrolment record(s) are withdrawn")
         if missing_lessons:
             checks.append(f"{missing_lessons} course(s) have no lesson total")
-        self.notice_summary.setText(
+        if self.portal.preview or not getattr(self, "inbox_loaded", False):
+            self.notice_summary.setText(
             "Record checks from this snapshot; the current API does not provide server notifications."
         )
-        self.notification_list.clear()
-        self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
+            self.notification_list.clear()
+            self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
         if hasattr(self, "enrollment_stat_values"):
             self.enrollment_stat_values["total"].setText(str(len(enrollments)))
             self.enrollment_stat_values["active"].setText(str(sum(
@@ -2579,6 +2585,23 @@ class DashboardPage(QWidget):
 
     def open_notifications(self):
         """Open the dashboard and scroll to the notification section."""
+        if not self.portal.preview:
+            try:
+                inbox = self.portal.request("notifications", limit=50)
+            except PortalError as error:
+                self.handle_error(error)
+                return
+            self.notification_list.clear()
+            for entry in inbox["items"]:
+                status = "Unread" if entry["read_at"] is None else "Read"
+                self.notification_list.addItem(
+                    f"{status} · {entry['created_at']} · {entry['title']} — {entry['message']}"
+                )
+            if not inbox["items"]:
+                self.notification_list.addItem("Your inbox is empty.")
+            self.inbox_loaded = True
+            self.notice_summary.setText("Your latest 50 notifications.")
+            self.notification_button.setText(f"🔔 {inbox['unread']}")
         self.show_page(0)
         # Wait briefly for the dashboard page to become visible
         QTimer.singleShot(
@@ -2590,6 +2613,10 @@ class DashboardPage(QWidget):
 
     def update_notification_badge(self):
         """Show the number of notifications in the top bar."""
+        if not self.portal.preview:
+            if not getattr(self, "inbox_loaded", False):
+                self.notification_button.setText("🔔 Inbox")
+            return
         no_notifications_message = (
             "No items need attention in the loaded records."
         )
