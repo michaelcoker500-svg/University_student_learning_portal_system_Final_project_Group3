@@ -1592,6 +1592,7 @@ class DashboardPage(QWidget):
         submissions_action = services.addAction("Submissions")
         timetable_action = services.addAction("Timetable")
         finance_action = services.addAction("School fees and finance")
+        user_management_action = services.addAction("User management")
         academic_action.triggered.connect(lambda: self.open_integrations("academic"))
         attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
         gradebook_action.triggered.connect(self.open_gradebook)
@@ -1601,6 +1602,8 @@ class DashboardPage(QWidget):
         submissions_action.triggered.connect(self.open_submissions)
         timetable_action.triggered.connect(lambda checked=False: self.open_timetable())
         finance_action.triggered.connect(lambda checked=False: self.open_finance())
+        user_management_action.triggered.connect(lambda checked=False: self.open_user_management())
+        user_management_action.setVisible(bool(set(self.user.get("roles", [])) & {"Administrator", "Super Administrator"}))
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
         self.services_button.setMenu(services)
@@ -2707,6 +2710,10 @@ class DashboardPage(QWidget):
     def open_finance(self):
         from .finance import FinanceWindow
         FinanceWindow(self, self.portal).exec()
+
+    def open_user_management(self):
+        from .user_management import UserManagementWindow
+        UserManagementWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
         """Preview uses local checks; live unread count is loaded from the inbox."""
