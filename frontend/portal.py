@@ -1588,11 +1588,13 @@ class DashboardPage(QWidget):
         gradebook_action = services.addAction("Gradebook")
         lecturer_action = services.addAction("Lecturer directory")
         materials_action = services.addAction("Learning materials")
+        assignments_action = services.addAction("Assignments")
         academic_action.triggered.connect(lambda: self.open_integrations("academic"))
         attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
         gradebook_action.triggered.connect(self.open_gradebook)
         lecturer_action.triggered.connect(lambda: self.open_integrations("lecturers"))
         materials_action.triggered.connect(self.open_learning_materials)
+        assignments_action.triggered.connect(self.open_assignments)
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
         self.services_button.setMenu(services)
@@ -1874,6 +1876,10 @@ class DashboardPage(QWidget):
         materials.clicked.connect(self.open_learning_materials)
         add_quick_button(materials)
         self.quick_buttons["learning_materials"] = materials
+        assignments = PortalButton("Assignments", "secondary")
+        assignments.clicked.connect(self.open_assignments)
+        add_quick_button(assignments)
+        self.quick_buttons["assignments"] = assignments
         refresh = PortalButton("Refresh overview", "secondary")
         refresh.setObjectName("quickButton")
         refresh.clicked.connect(self.refresh_overview)
@@ -2675,6 +2681,10 @@ class DashboardPage(QWidget):
     def open_learning_materials(self):
         from .learning_materials import LearningMaterialsWindow
         LearningMaterialsWindow(self, self.portal).exec()
+
+    def open_assignments(self):
+        from .assignments import AssignmentWindow
+        AssignmentWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
         """Preview uses local checks; live unread count is loaded from the inbox."""
