@@ -119,8 +119,16 @@ class Access:
 
     def allows(self, operation):
         permission, _ = ACTIONS[operation]
+
+        if operation in {
+            "list_lecturers", "get_lecturer",
+            "add_lecturer", "edit_lecturer",
+        }:
+            return "Administrator" in self.roles and permission in self.permissions
+
         return permission in self.permissions and (
-            self.staff or (operation == "complete_lesson" and "Lecturer" in self.roles)
+            self.staff
+            or (operation == "complete_lesson" and "Lecturer" in self.roles)
         )
 
 
@@ -139,6 +147,37 @@ COURSE_SCOPE = f"""(:staff OR EXISTS (SELECT 1 FROM uslp.course_offerings o
 ENROLLMENT_SCOPE = f"""(:staff OR (:student AND {OWN_STUDENT}) OR (:lecturer AND {ASSIGNED}))"""
 
 
+def lecturer_directory_snapshot(conn):
+    entries = rows(conn, """
+        SELECT l.lecturer_id AS id, l.staff_number,
+               concat_ws(' ', l.first_name, l.last_name) AS full_name,
+               d.department_name AS department, l.email, l.phone_number,
+               l.gender, l.is_active,
+               COUNT(DISTINCT ta.offering_id) AS assigned_offerings,
+               COALESCE(array_agg(DISTINCT o.course_id)
+                   FILTER (WHERE o.course_id IS NOT NULL), ARRAY[]::bigint[]) AS course_ids
+        FROM uslp.lecturers l
+        LEFT JOIN uslp.departments d ON d.department_id = l.department_id
+        LEFT JOIN uslp.teaching_assignments ta ON ta.lecturer_id = l.lecturer_id
+        LEFT JOIN uslp.course_offerings o ON o.offering_id = ta.offering_id
+        GROUP BY l.lecturer_id, d.department_name
+        ORDER BY l.last_name, l.first_name, l.lecturer_id
+    """)
+    courses = set()
+    for lecturer in entries:
+        ids = lecturer.pop("course_ids")
+        courses.update(ids)
+        lecturer["assigned_courses"] = len(ids)
+    return {
+        "lecturers": entries,
+        "totals": {
+            "active": sum(row["is_active"] is True for row in entries),
+            "inactive": sum(row["is_active"] is False for row in entries),
+            "assigned_courses": len(courses),
+        },
+    }
+
+
 def snapshot(conn, who):
     students, courses, enrollments = [], [], []
     if who.permissions & {"students.view", "students.view_own"}:
@@ -154,8 +193,8 @@ def snapshot(conn, who):
                          row_number() OVER (ORDER BY student_id) AS roster_number
                   FROM uslp_portal.students) s
             JOIN uslp.v_student_directory d USING(student_id)
-            LEFT JOIN uslp.students student_row USING(student_id)
-            LEFT JOIN uslp.student_profile_details student_details USING(student_id)
+            LEFT JOIN uslp.students student_row ON student_row.student_number = s.student_id
+           LEFT JOIN uslp.student_profile_details student_details ON student_details.student_id = s.student_id
             WHERE {STUDENT_SCOPE} ORDER BY s.roster_number
         """,
             **who.read_scope("students"),
@@ -227,6 +266,12 @@ def snapshot(conn, who):
                 JOIN uslp.academic_sessions a USING(academic_session_id) ORDER BY a.starts_on DESC,s.starts_on DESC,c.course_code
             """,
             )
+    if "Administrator" in who.roles and "courses.manage" in who.permissions:
+        if "list_lecturers" in ACTIONS and who.allows("list_lecturers"):
+            _, read_directory = ACTIONS["list_lecturers"]
+            lookups["lecturer_directory"] = read_directory(conn, who)
+        elif "list_lecturers" not in ACTIONS:
+            lookups["lecturer_directory"] = lecturer_directory_snapshot(conn)
     actions = [name for name in ACTIONS if who.allows(name)]
     return {
         "user": {

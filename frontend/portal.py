@@ -886,6 +886,22 @@ class EnrollmentProfileDialog(AnimatedDialog):
         layout.addWidget(buttons)
 
 
+def lecturer_display_values(lecturer):
+    def field(key):
+        if key not in lecturer:
+            return "Unavailable"
+        value = lecturer[key]
+        return "Not recorded" if value is None or value == "" else str(value)
+
+    # The assignment lookup only contains active lecturers.
+    name = lecturer.get("full_name") or lecturer.get("name") or "Not recorded"
+    return [
+        str(lecturer["id"]), name, field("department"), field("email"),
+        field("phone_number"), field("assigned_courses"),
+        "Active" if lecturer.get("is_active", True) else "Inactive",
+    ]
+
+
 class LecturerProfileDialog(AnimatedDialog):
     """Read-only lecturer information available in the lecturer lookup."""
 
@@ -895,19 +911,25 @@ class LecturerProfileDialog(AnimatedDialog):
         self.setMinimumWidth(460)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 18)
-        heading = QLabel(lecturer.get("name", "Lecturer"))
+        values = lecturer_display_values(lecturer)
+        heading = QLabel(values[1])
+        heading.setTextFormat(Qt.TextFormat.PlainText)
         heading.setObjectName("welcomeHeading")
         layout.addWidget(heading)
         details = QFormLayout()
-        for label, value in (
-            ("Lecturer ID", str(lecturer.get("id", "—"))),
-            ("Department", "Not provided by the current API"),
-            ("Email", "Not provided by the current API"),
-            ("Phone", "Not provided by the current API"),
-            ("Assigned courses", "Not provided by the current API"),
-            ("Status", "Active (active lecturers only are returned)"),
-        ):
-            details.addRow(label, QLabel(value))
+        fields = list(zip(
+            ("Lecturer ID", "Full name", "Department", "Email", "Phone", "Assigned courses", "Status"),
+            values,
+        ))
+        for key, label in (("staff_number", "Staff number"), ("gender", "Gender"),
+                           ("assigned_offerings", "Assigned offerings")):
+            if key in lecturer:
+                value = lecturer[key]
+                fields.append((label, "Not recorded" if value in (None, "") else str(value)))
+        for label, value in fields:
+            item = QLabel(value)
+            item.setTextFormat(Qt.TextFormat.PlainText)
+            details.addRow(label, item)
         layout.addLayout(details)
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
@@ -2026,10 +2048,7 @@ class DashboardPage(QWidget):
         heading = QLabel("Lecturer directory")
         heading.setObjectName("welcomeHeading")
         layout.addWidget(heading)
-        note = QLabel(
-            "This list contains active lecturer records returned for course management. "
-            "Personal details and assigned-course records are not included in the current API snapshot."
-        )
+        self.lecturer_directory_note = note = QLabel()
         note.setObjectName("panelDescription")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -2057,7 +2076,7 @@ class DashboardPage(QWidget):
         self.lecturer_search.setClearButtonEnabled(True)
         self.lecturer_search.setAccessibleName("Search lecturers by ID or name")
         layout.addWidget(self.lecturer_search)
-        self.lecturer_empty_state = QLabel("No active lecturer records are available in this snapshot.")
+        self.lecturer_empty_state = QLabel("No lecturer records are available in this directory.")
         self.lecturer_empty_state.setObjectName("emptyState")
         self.lecturer_empty_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.lecturer_empty_state)
@@ -2095,22 +2114,30 @@ class DashboardPage(QWidget):
     def update_lecturer_table(self):
         if not hasattr(self, "lecturer_table"):
             return
-        entries = self.portal.lookups.get("lecturers") or []
+        directory = self.portal.lookups.get("lecturer_directory")
+        detailed = directory is not None
+        entries = directory["lecturers"] if detailed else self.portal.lookups.get("lecturers") or []
+        self.lecturer_directory_note.setText(
+            "Lecturer profiles and course assignment totals."
+            if detailed else "Active lecturer lookup. Full directory details are unavailable in this session."
+        )
+        self.lecturer_rows = {entry["id"]: entry for entry in entries}
         table = self.lecturer_table
         was_sorting = table.isSortingEnabled()
         table.setSortingEnabled(False)
         table.setRowCount(len(entries))
         for row, lecturer in enumerate(entries):
-            values = [str(lecturer.get("id", "")), lecturer.get("name", ""),
-                      "Not provided by API", "Not provided by API", "Not provided by API",
-                      "Not provided by API", "Active"]
+            values = lecturer_display_values(lecturer)
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 if column == 0:
                     item.setData(Qt.ItemDataRole.UserRole, lecturer.get("id"))
                 table.setItem(row, column, item)
         table.setSortingEnabled(was_sorting)
-        self.lecturer_stat_active.setText(str(len(entries)))
+        totals = directory["totals"] if detailed else {"active": len(entries)}
+        self.lecturer_stat_active.setText(str(totals["active"]))
+        self.lecturer_stat_inactive.setText(str(totals.get("inactive", "Unavailable")))
+        self.lecturer_stat_assignments.setText(str(totals.get("assigned_courses", "Unavailable")))
         self.filter_lecturer_table(self.lecturer_search.text())
 
     def filter_lecturer_table(self, query):
@@ -2123,7 +2150,7 @@ class DashboardPage(QWidget):
             self.lecturer_table.setRowHidden(row, not matches)
             visible += int(matches)
         self.lecturer_empty_state.setText(
-            "No active lecturer records are available in this snapshot."
+            "No lecturer records are available in this directory."
             if self.lecturer_table.rowCount() == 0 else "No lecturers match this search."
         )
         self.lecturer_empty_state.setVisible(visible == 0)
@@ -2134,8 +2161,7 @@ class DashboardPage(QWidget):
             self.handle_error(PortalError("Select a visible lecturer first."))
             return
         lecturer_id = self.lecturer_table.item(row, 0).data(Qt.ItemDataRole.UserRole)
-        lecturer = next((item for item in self.portal.lookups.get("lecturers", [])
-                         if item.get("id") == lecturer_id), None)
+        lecturer = self.lecturer_rows.get(lecturer_id)
         if lecturer is None:
             self.handle_error(PortalError("That lecturer is no longer in the current snapshot."))
             return

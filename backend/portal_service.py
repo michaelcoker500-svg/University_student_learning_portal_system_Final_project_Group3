@@ -12,6 +12,8 @@ from threading import Lock
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from . import gradebook
+from . import attendance
+from . import academic_reads
 from .portal_data import student_gender_options
 from .portal_data import ACTIONS, Access, PortalError, audit_log, snapshot
 from .settings import make_engine, read_connection
@@ -22,7 +24,14 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 DENIED = "Sign-in failed. Check your username and password, or contact the account administrator."
 TTL = 8 * 60 * 60
 
+from . import lecturer_api
 
+ACTIONS.update({
+    "list_lecturers": ("courses.manage", lecturer_api.list_lecturers),
+    "get_lecturer": ("courses.manage", lecturer_api.get_lecturer),
+    "add_lecturer": ("academics.manage", lecturer_api.add_lecturer),
+    "edit_lecturer": ("academics.manage", lecturer_api.edit_lecturer),
+})
 class PortalService:
     def __init__(self, engine):
         self.engine = engine
@@ -103,10 +112,10 @@ class PortalService:
             if operation == "logout":
                 del self.sessions[token]
                 return {}
-        if operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES:
+        if operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
             raise PortalError("Unknown portal action.", 404)
         with self.engine.begin() as conn:
-            if operation in {"snapshot", "audit_log"} or operation in gradebook.READS:
+            if (operation in {"snapshot", "audit_log"} or operation in gradebook.READS) or operation in attendance.OPERATIONS or operation in academic_reads.READS:
                 # All lists in a response come from the same committed database snapshot.
                 conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             try:
@@ -115,8 +124,14 @@ class PortalService:
                 with self.lock:
                     self.sessions.pop(token, None)
                 raise
+            if operation in academic_reads.OPERATIONS:
+                function = academic_reads.OPERATIONS[operation]
+                require_fields(function, (conn, who), fields)
+                return function(conn, who, **fields)
+            if operation in attendance.OPERATIONS:
+                return attendance.dispatch(conn, who, operation, fields, require_fields)
             if operation == "snapshot":
-                result = snapshot(conn, who)
+                result = attendance.advertise(snapshot(conn, who), who)
                 access = gradebook.scope(who)
                 if access["institution"] or access["assigned"] or access["own"]:
                     result["actions"].append("gradebook")
@@ -125,6 +140,8 @@ class PortalService:
                 require_fields(student_gender_options, (conn, who), fields)
                 return student_gender_options(conn, who)
             if operation == "audit_log":
+                if not who.staff or "audit.view" not in who.permissions:
+                    raise PortalError("This account lacks audit permission.", 403)
                 require_fields(audit_log, (conn, who), fields)
                 return audit_log(conn, who, **fields)
             if operation in gradebook.READS or operation in gradebook.WRITES:
