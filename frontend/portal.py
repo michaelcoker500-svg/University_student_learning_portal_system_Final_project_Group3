@@ -1587,10 +1587,12 @@ class DashboardPage(QWidget):
         attendance_action = services.addAction("Attendance")
         gradebook_action = services.addAction("Gradebook")
         lecturer_action = services.addAction("Lecturer directory")
+        materials_action = services.addAction("Learning materials")
         academic_action.triggered.connect(lambda: self.open_integrations("academic"))
         attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
         gradebook_action.triggered.connect(self.open_gradebook)
         lecturer_action.triggered.connect(lambda: self.open_integrations("lecturers"))
+        materials_action.triggered.connect(self.open_learning_materials)
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
         self.services_button.setMenu(services)
@@ -1868,6 +1870,10 @@ class DashboardPage(QWidget):
         reports.clicked.connect(self.open_report)
         add_quick_button(reports)
         self.quick_buttons["view_reports"] = reports
+        materials = PortalButton("Learning materials", "secondary")
+        materials.clicked.connect(self.open_learning_materials)
+        add_quick_button(materials)
+        self.quick_buttons["learning_materials"] = materials
         refresh = PortalButton("Refresh overview", "secondary")
         refresh.setObjectName("quickButton")
         refresh.clicked.connect(self.refresh_overview)
@@ -2665,6 +2671,10 @@ class DashboardPage(QWidget):
             open_gradebook(self, self.portal)
         except PortalError as error:
             self.handle_error(error)
+
+    def open_learning_materials(self):
+        from .learning_materials import LearningMaterialsWindow
+        LearningMaterialsWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
         """Preview uses local checks; live unread count is loaded from the inbox."""
