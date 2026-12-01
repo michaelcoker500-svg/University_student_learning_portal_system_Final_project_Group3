@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .portal_client import DEFAULT_PROFILE, SAVED_PROFILE, Portal, PortalError
+from .integrations import IntegrationHub
 from PyQt6.QtCore import (
     QEasingCurve, QEvent, QPoint, QPointF, QRectF, QObject, QParallelAnimationGroup,
     QPropertyAnimation, QRunnable, QSize, Qt, QThreadPool, QTimer, QVariantAnimation,
@@ -1193,6 +1194,27 @@ class SnapshotTask(QRunnable):
         self.signals.finished.emit(self.revision, outcome)
 
 
+class InboxCountSignals(QObject):
+    finished = pyqtSignal(object)
+
+
+class InboxCountTask(QRunnable):
+    def __init__(self, portal):
+        super().__init__()
+        self.portal = portal
+        self.signals = InboxCountSignals()
+
+    def run(self):
+        try:
+            result = self.portal.request("notifications", limit=1, offset=0)
+            unread = result.get("unread") if isinstance(result, dict) else None
+            if type(unread) is not int or unread < 0:
+                raise PortalError("The server returned an invalid unread count.", 502)
+        except PortalError as error:
+            result = error
+        self.signals.finished.emit(result)
+
+
 class EnrollmentChart(QWidget):
     """Small dependency-free chart of the current enrolment status totals."""
 
@@ -1434,7 +1456,7 @@ class DashboardPage(QWidget):
         self.menu_buttons = []
         staff = self.user["staff"]
         self.lecturer = "Lecturer" in self.user["roles"]
-        self.lecturer_directory_available = staff and portal.lookups.get("lecturers") is not None
+        self.lecturer_directory_available = staff and "list_lecturers" in portal.actions
         self.names = [
             "Dashboard",
             "Students" if staff else "My students" if self.lecturer else "My profile",
@@ -1449,6 +1471,7 @@ class DashboardPage(QWidget):
         self.revision = 0
         self.pending = None
         self.pending_revision = None
+        self.inbox_task = None
         self.empty_snapshot_streak = 0
         self.pending_action = None
         self.poll_timer = QTimer(self)
@@ -1462,6 +1485,11 @@ class DashboardPage(QWidget):
         if not portal.preview:
             self.mark_updated()
             self.poll_timer.start()
+            self.inbox_timer = QTimer(self)
+            self.inbox_timer.setInterval(60000)
+            self.inbox_timer.timeout.connect(self.load_inbox_count)
+            self.inbox_timer.start()
+            QTimer.singleShot(0, self.load_inbox_count)
 
     def setup_ui(self):
         main = QHBoxLayout(self)
@@ -1553,6 +1581,20 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
+        self.services_button = PortalButton("Academic tools", "secondary")
+        services = QMenu(self.services_button)
+        academic_action = services.addAction("Academic record search")
+        attendance_action = services.addAction("Attendance")
+        gradebook_action = services.addAction("Gradebook")
+        lecturer_action = services.addAction("Lecturer directory")
+        academic_action.triggered.connect(lambda: self.open_integrations("academic"))
+        attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
+        gradebook_action.triggered.connect(self.open_gradebook)
+        lecturer_action.triggered.connect(lambda: self.open_integrations("lecturers"))
+        lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
+        gradebook_action.setVisible("gradebook" in self.portal.actions)
+        self.services_button.setMenu(services)
+        bar.addWidget(self.services_button)
         bar.addStretch()
         self.global_search = QLineEdit()
         self.global_search.setMaximumWidth(230)
@@ -2165,7 +2207,16 @@ class DashboardPage(QWidget):
         if lecturer is None:
             self.handle_error(PortalError("That lecturer is no longer in the current snapshot."))
             return
-        LecturerProfileDialog(self, lecturer).exec()
+        try:
+            details = self.portal.request("get_lecturer", id=lecturer_id)
+        except PortalError as error:
+            self.handle_error(error)
+            return
+        profile = details.get("lecturer", lecturer)
+        offerings = details.get("offerings", [])
+        profile["assigned_offerings"] = len(offerings)
+        profile["assigned_courses"] = len({row.get("course_id") for row in offerings})
+        LecturerProfileDialog(self, profile).exec()
 
     def set_analytics_mode(self, mode):
         if mode not in {"programmes", "statuses", "semesters"}:
@@ -2578,18 +2629,49 @@ class DashboardPage(QWidget):
         self.render_recent_activity()
 
     def open_notifications(self):
-        """Open the dashboard and scroll to the notification section."""
-        self.show_page(0)
-        # Wait briefly for the dashboard page to become visible
-        QTimer.singleShot(
-            150,
-            lambda: self.dashboard_scroll.ensureWidgetVisible(
-                self.notifications_card, 0, 20
-            )
-        )
+        dialog = IntegrationHub(self, self.portal, "notifications")
+        dialog.exec()
+        count = getattr(dialog, "unread_count", None)
+        if count is not None:
+            self.notification_button.setText(f"🔔 {count}")
+            self.notification_button.setToolTip(f"{count} unread notification(s)")
+
+    def load_inbox_count(self):
+        if self.portal.preview or self.inbox_task is not None:
+            return
+        task = InboxCountTask(self.portal)
+        self.inbox_task = task
+        task.signals.finished.connect(self.inbox_count_loaded)
+        QThreadPool.globalInstance().start(task)
+
+    @pyqtSlot(object)
+    def inbox_count_loaded(self, outcome):
+        self.inbox_task = None
+        if isinstance(outcome, PortalError):
+            self.notification_button.setText("🔔")
+            self.notification_button.setToolTip("Unread count unavailable · open notifications for details.")
+            return
+        count = outcome["unread"]
+        self.notification_button.setText(f"🔔 {count}")
+        self.notification_button.setToolTip(f"{count} unread notification(s)")
+
+    def open_integrations(self, section="services"):
+        dialog = IntegrationHub(self, self.portal, section)
+        dialog.exec()
+
+    def open_gradebook(self):
+        try:
+            from .gradebook import open_gradebook
+            open_gradebook(self, self.portal)
+        except PortalError as error:
+            self.handle_error(error)
 
     def update_notification_badge(self):
-        """Show the number of notifications in the top bar."""
+        """Preview uses local checks; live unread count is loaded from the inbox."""
+        if not self.portal.preview:
+            self.notification_button.setText("🔔")
+            self.notification_button.setToolTip("Open your notifications to load the server unread count.")
+            return
         no_notifications_message = (
             "No items need attention in the loaded records."
         )
@@ -2986,6 +3068,9 @@ class DashboardPage(QWidget):
 
     def stop_sync(self):
         self.poll_timer.stop()
+        inbox_timer = getattr(self, "inbox_timer", None)
+        if inbox_timer is not None:
+            inbox_timer.stop()
         self.revision += 1
 
     def mark_updated(self):
