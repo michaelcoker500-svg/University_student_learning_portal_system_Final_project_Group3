@@ -1583,6 +1583,11 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
+        if not self.portal.preview and ("create_class_session" in self.portal.actions or "Student" in self.portal.user["roles"]):
+            from .qr_dialog import QRDialog
+            qr_button = PortalButton("QR attendance", "secondary")
+            qr_button.clicked.connect(lambda: QRDialog(self, self.portal).exec())
+            bar.addWidget(qr_button)
         self.services_button = PortalButton("Academic tools", "secondary")
         services = QMenu(self.services_button)
         academic_action = services.addAction("Academic record search")
