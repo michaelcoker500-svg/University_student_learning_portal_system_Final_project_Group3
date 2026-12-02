@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .portal_client import DEFAULT_PROFILE, SAVED_PROFILE, Portal, PortalError
+from .integrations import IntegrationHub
 from PyQt6.QtCore import (
     QEasingCurve, QEvent, QPoint, QPointF, QRectF, QObject, QParallelAnimationGroup,
     QPropertyAnimation, QRunnable, QSize, Qt, QThreadPool, QTimer, QVariantAnimation,
@@ -141,6 +142,7 @@ DESIGN_STYLES = """
     QPushButton#menuButton[active="true"]:hover { background: #FFF8F4; color: #17365D; }
     #statCard, #panelCard, #heroCard, #agendaCard { border-radius: 20px; }
     #heroCard { background: #E4572E; border: 1px solid rgba(255,255,255,135); border-radius: 24px; }
+    #lecturerAvatar { background: #17365D; color: #FFFFFF; border-radius: 28px; font-size: 16pt; font-weight: 700; }
     #heroTitle { color: white; font-size: 20pt; font-weight: 750; }
     #heroCopy { color: rgba(255,255,255,235); font-size: 10pt; }
     #heroMeta { color: rgba(255,255,255,235); font-size: 9pt; }
@@ -234,6 +236,7 @@ DARK_THEME_STYLES = """
     #statCard, #panelCard { color: #EEE9E5; background: rgba(42,45,50,238); border-color: rgba(255,255,255,34); }
     #cardValue { color: #F8F2EE; }
     #primaryStat { background: #D94D2B; border-color: rgba(255,255,255,125); }
+    #lecturerAvatar { background: #4B6079; color: #FFFFFF; border-radius: 28px; font-size: 16pt; font-weight: 700; }
     #primaryStat #cardTitle, #primaryStat #cardValue, #primaryStat QLabel { color: white; }
     #heroCard { background: #D94D2B; border-color: rgba(255,255,255,130); }
     #quickButton { color: #F0EAE6; background: #303338; border-color: #505258; }
@@ -1193,6 +1196,27 @@ class SnapshotTask(QRunnable):
         self.signals.finished.emit(self.revision, outcome)
 
 
+class InboxCountSignals(QObject):
+    finished = pyqtSignal(object)
+
+
+class InboxCountTask(QRunnable):
+    def __init__(self, portal):
+        super().__init__()
+        self.portal = portal
+        self.signals = InboxCountSignals()
+
+    def run(self):
+        try:
+            result = self.portal.request("notifications", limit=1, offset=0)
+            unread = result.get("unread") if isinstance(result, dict) else None
+            if type(unread) is not int or unread < 0:
+                raise PortalError("The server returned an invalid unread count.", 502)
+        except PortalError as error:
+            result = error
+        self.signals.finished.emit(result)
+
+
 class EnrollmentChart(QWidget):
     """Small dependency-free chart of the current enrolment status totals."""
 
@@ -1434,9 +1458,9 @@ class DashboardPage(QWidget):
         self.menu_buttons = []
         staff = self.user["staff"]
         self.lecturer = "Lecturer" in self.user["roles"]
-        self.lecturer_directory_available = staff and portal.lookups.get("lecturers") is not None
+        self.lecturer_directory_available = staff and "list_lecturers" in portal.actions
         self.names = [
-            "Dashboard",
+            "Lecturer Dashboard" if self.lecturer else "Dashboard",
             "Students" if staff else "My students" if self.lecturer else "My profile",
             "Courses" if staff else "My courses",
             "Enrolments" if staff else "My enrolments",
@@ -1449,6 +1473,7 @@ class DashboardPage(QWidget):
         self.revision = 0
         self.pending = None
         self.pending_revision = None
+        self.inbox_task = None
         self.empty_snapshot_streak = 0
         self.pending_action = None
         self.poll_timer = QTimer(self)
@@ -1462,6 +1487,11 @@ class DashboardPage(QWidget):
         if not portal.preview:
             self.mark_updated()
             self.poll_timer.start()
+            self.inbox_timer = QTimer(self)
+            self.inbox_timer.setInterval(60000)
+            self.inbox_timer.timeout.connect(self.load_inbox_count)
+            self.inbox_timer.start()
+            QTimer.singleShot(0, self.load_inbox_count)
 
     def setup_ui(self):
         main = QHBoxLayout(self)
@@ -1553,11 +1583,6 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
-        if not self.portal.preview and ("create_class_session" in self.portal.actions or "Student" in self.portal.user["roles"]):
-            from .qr_dialog import QRDialog
-            qr_button = PortalButton("QR attendance", "secondary")
-            qr_button.clicked.connect(lambda: QRDialog(self, self.portal).exec())
-            bar.addWidget(qr_button)
         bar.addStretch()
         self.global_search = QLineEdit()
         self.global_search.setMaximumWidth(230)
@@ -1706,6 +1731,12 @@ class DashboardPage(QWidget):
             self.set_sidebar_expanded(False)
 
     def dashboard(self):
+        if self.lecturer:
+            # Dedicated lecturer landing page. Administrator and student
+            # dashboards keep the original layout below.
+            from .lecturer_dashboard import build_lecturer_dashboard
+            self.lecturer_dashboard = build_lecturer_dashboard(self)
+            return self.lecturer_dashboard.widget
         page = QFrame()
         page.setObjectName("dashboardPage")
         lay = QVBoxLayout(page)
@@ -1794,6 +1825,44 @@ class DashboardPage(QWidget):
             self.stat_notes.append(note)
         lay.addLayout(grid)
 
+        # Lecturer landing summary uses only the scoped records already present
+        # in the authenticated snapshot. Detailed workflows remain in their
+        # existing modules and retain their own server-side permission checks.
+        if self.lecturer:
+            teaching = PortalCard("panelCard")
+            top = QHBoxLayout()
+            title = QLabel("Teaching overview")
+            title.setObjectName("panelHeading")
+            top.addWidget(title)
+            top.addStretch()
+            scope = QLabel("Assigned records available to your account")
+            scope.setObjectName("panelDescription")
+            top.addWidget(scope)
+            teaching.content_layout.addLayout(top)
+            courses_in_scope = len(self.portal.courses)
+            students_in_scope = {e.student_number for e in self.portal.enrollments.values()}
+            summary = QLabel(f"{courses_in_scope} course(s) · {len(students_in_scope)} enrolled student(s) · "
+                             f"{len(self.portal.enrollments)} enrolment record(s)")
+            summary.setObjectName("panelDescription")
+            teaching.content_layout.addWidget(summary)
+            shortcuts = QGridLayout()
+            for position, (label, callback) in enumerate((
+                ("My courses", lambda: self.open_page(2)),
+                ("Attendance", lambda: self.open_integrations("attendance")),
+                ("Assignments", self.open_assignments),
+                ("Submissions", self.open_submissions),
+                ("Gradebook", self.open_gradebook),
+                ("Timetable", self.open_timetable),
+                ("Academic progress", self.open_academic_progress),
+                ("Reports & analytics", self.open_reports_analytics),
+                ("Notifications", self.open_notifications),
+            )):
+                button = PortalButton(label, "secondary")
+                button.clicked.connect(callback)
+                shortcuts.addWidget(button, position // 3, position % 3)
+            teaching.content_layout.addLayout(shortcuts)
+            lay.addWidget(teaching)
+
         actions = PortalCard("panelCard")
         buttons = QGridLayout()
         buttons.setSpacing(8)
@@ -1828,9 +1897,21 @@ class DashboardPage(QWidget):
         self.quick_buttons["manage_enrollments"] = manage
         reports = PortalButton("View reports", "secondary")
         reports.setObjectName("quickButton")
-        reports.clicked.connect(self.open_report)
+        reports.clicked.connect(self.open_reports_analytics)
         add_quick_button(reports)
         self.quick_buttons["view_reports"] = reports
+        materials = PortalButton("Learning materials", "secondary")
+        materials.clicked.connect(self.open_learning_materials)
+        add_quick_button(materials)
+        self.quick_buttons["learning_materials"] = materials
+        assignments = PortalButton("Assignments", "secondary")
+        assignments.clicked.connect(self.open_assignments)
+        add_quick_button(assignments)
+        self.quick_buttons["assignments"] = assignments
+        submissions = PortalButton("Submissions", "secondary")
+        submissions.clicked.connect(self.open_submissions)
+        add_quick_button(submissions)
+        self.quick_buttons["submissions"] = submissions
         refresh = PortalButton("Refresh overview", "secondary")
         refresh.setObjectName("quickButton")
         refresh.clicked.connect(self.refresh_overview)
@@ -1948,6 +2029,9 @@ class DashboardPage(QWidget):
         download = PortalButton("Download report", "secondary")
         download.clicked.connect(self.export_report)
         header.addWidget(download)
+        central_reports = PortalButton("Reports & analytics", "secondary")
+        central_reports.clicked.connect(self.open_reports_analytics)
+        header.addWidget(central_reports)
         layout.addLayout(header)
         note = QLabel("Explore counts calculated from records currently available to your account.")
         note.setObjectName("panelDescription")
@@ -2170,7 +2254,16 @@ class DashboardPage(QWidget):
         if lecturer is None:
             self.handle_error(PortalError("That lecturer is no longer in the current snapshot."))
             return
-        LecturerProfileDialog(self, lecturer).exec()
+        try:
+            details = self.portal.request("get_lecturer", id=lecturer_id)
+        except PortalError as error:
+            self.handle_error(error)
+            return
+        profile = details.get("lecturer", lecturer)
+        offerings = details.get("offerings", [])
+        profile["assigned_offerings"] = len(offerings)
+        profile["assigned_courses"] = len({row.get("course_id") for row in offerings})
+        LecturerProfileDialog(self, profile).exec()
 
     def set_analytics_mode(self, mode):
         if mode not in {"programmes", "statuses", "semesters"}:
@@ -2490,63 +2583,61 @@ class DashboardPage(QWidget):
         enrollments = list(self.portal.enrollments.values())
         completed = sum(e.status.casefold() == "completed" for e in enrollments)
         active_lecturers = self.portal.lookups.get("lecturers")
-        if self.user["staff"]:
-            totals = [len(students), len(active_lecturers) if active_lecturers is not None else "—",
-                      len(courses), len(enrollments)]
-            notes = ["Records in your snapshot", "Active lecturer records" if active_lecturers is not None
-                     else "Not provided for this account", "Available in your snapshot", "Current records"]
-        elif self.lecturer:
-            totals = [len(students), len(courses), len(enrollments),
-                      sum(e.status.casefold() in {"enrolled", "active"} for e in enrollments)]
-            notes = ["Assigned student records", "Courses available to you", "Your enrolment records",
-                     "Enrolled or active"]
+        if self.lecturer and getattr(self, "lecturer_dashboard", None) is not None:
+            self.lecturer_dashboard.refresh(students, courses, enrollments)
         else:
-            student = next(iter(self.portal.students.values()), None)
-            totals = [student.number if student else "—", len(courses), len(enrollments), completed]
-            notes = ["Your student ID" if student else "Not available", "Courses in your snapshot",
-                     "Your enrolment records", "Completed records"]
-        for widget, value, note, note_text in zip(self.stats, totals, self.stat_notes, notes):
-            widget.setText(str(value))
-            note.setText(note_text)
+            if self.user["staff"]:
+                totals = [len(students), len(active_lecturers) if active_lecturers is not None else "—",
+                          len(courses), len(enrollments)]
+                notes = ["Records in your snapshot", "Active lecturer records" if active_lecturers is not None
+                         else "Not provided for this account", "Available in your snapshot", "Current records"]
+            else:
+                student = next(iter(self.portal.students.values()), None)
+                totals = [student.number if student else "—", len(courses), len(enrollments), completed]
+                notes = ["Your student ID" if student else "Not available", "Courses in your snapshot",
+                         "Your enrolment records", "Completed records"]
+            for widget, value, note, note_text in zip(self.stats, totals, self.stat_notes, notes):
+                widget.setText(str(value))
+                note.setText(note_text)
 
-        self.programme_chart.set_data(Counter(s.programme or "Unspecified" for s in students))
-        self.student_status_chart.set_data(Counter(s.status.title() or "Unspecified" for s in students))
-        self.semester_chart.set_data(Counter(e.term or "Unspecified" for e in enrollments))
-        self.course_enrolment_chart.set_data(Counter(
-            f"{e.course_code} Â· {e.course}" for e in enrollments
-        ))
-        self.enrollment_chart.set_records(enrollments)
-        measurable = [e.progress for e in enrollments if e.progress is not None]
-        average_progress = round(sum(measurable) / len(measurable)) if measurable else None
-        self.academic_summary.setText(
-            f"Completed enrolments: {completed} of {len(enrollments)}. "
-            + (f"Average lesson completion: {average_progress}% across {len(measurable)} records."
-               if measurable else "Lesson completion totals are unavailable for these enrolments.")
-        )
-        if measurable:
-            self.hero_ring.show()
-            self.hero_ring.set_value(average_progress)
-            self.hero_progress_label.setText(
-                f"Average lesson completion: {average_progress}% across {len(measurable)} enrolments."
+            self.programme_chart.set_data(Counter(s.programme or "Unspecified" for s in students))
+            self.student_status_chart.set_data(Counter(s.status.title() or "Unspecified" for s in students))
+            self.semester_chart.set_data(Counter(e.term or "Unspecified" for e in enrollments))
+            self.course_enrolment_chart.set_data(Counter(
+                f"{e.course_code} Â· {e.course}" for e in enrollments
+            ))
+            self.enrollment_chart.set_records(enrollments)
+            measurable = [e.progress for e in enrollments if e.progress is not None]
+            average_progress = round(sum(measurable) / len(measurable)) if measurable else None
+            self.academic_summary.setText(
+                f"Completed enrolments: {completed} of {len(enrollments)}. "
+                + (f"Average lesson completion: {average_progress}% across {len(measurable)} records."
+                   if measurable else "Lesson completion totals are unavailable for these enrolments.")
             )
-        else:
-            self.hero_ring.hide()
-            self.hero_progress_label.setText("Lesson totals are not available in the current records.")
-        analytics_values = [len(students), len(active_lecturers) if active_lecturers is not None else "—",
-                            len(courses), len(enrollments)]
-        analytics_hints = ["Records in your account scope",
-                           "Active lecturer records" if active_lecturers is not None else "Not available to this account",
-                           "Records in your account scope", "Records in your account scope"]
-        for (value_label, hint_label), value, hint in zip(self.analytics_stats, analytics_values, analytics_hints):
-            value_label.setText(str(value))
-            hint_label.setText(hint)
-        self.analytics_enrollment_chart.set_records(enrollments)
-        self.analytics_academic_summary.setText(
-            f"{completed} of {len(enrollments)} enrolments completed. "
-            + (f"Average recorded lesson completion is {average_progress}%."
-               if measurable else "No measurable lesson totals are available.")
-        )
-        self._update_analytics_chart()
+            if measurable:
+                self.hero_ring.show()
+                self.hero_ring.set_value(average_progress)
+                self.hero_progress_label.setText(
+                    f"Average lesson completion: {average_progress}% across {len(measurable)} enrolments."
+                )
+            else:
+                self.hero_ring.hide()
+                self.hero_progress_label.setText("Lesson totals are not available in the current records.")
+            analytics_values = [len(students), len(active_lecturers) if active_lecturers is not None else "—",
+                                len(courses), len(enrollments)]
+            analytics_hints = ["Records in your account scope",
+                               "Active lecturer records" if active_lecturers is not None else "Not available to this account",
+                               "Records in your account scope", "Records in your account scope"]
+            for (value_label, hint_label), value, hint in zip(self.analytics_stats, analytics_values, analytics_hints):
+                value_label.setText(str(value))
+                hint_label.setText(hint)
+            self.analytics_enrollment_chart.set_records(enrollments)
+            self.analytics_academic_summary.setText(
+                f"{completed} of {len(enrollments)} enrolments completed. "
+                + (f"Average recorded lesson completion is {average_progress}%."
+                   if measurable else "No measurable lesson totals are available.")
+            )
+            self._update_analytics_chart()
 
         checks = []
         inactive = sum(s.status.casefold() != "active" for s in students)
@@ -2558,12 +2649,11 @@ class DashboardPage(QWidget):
             checks.append(f"{withdrawn} enrolment record(s) are withdrawn")
         if missing_lessons:
             checks.append(f"{missing_lessons} course(s) have no lesson total")
-        if self.portal.preview or not getattr(self, "inbox_loaded", False):
-            self.notice_summary.setText(
+        self.notice_summary.setText(
             "Record checks from this snapshot; the current API does not provide server notifications."
         )
-            self.notification_list.clear()
-            self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
+        self.notification_list.clear()
+        self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
         if hasattr(self, "enrollment_stat_values"):
             self.enrollment_stat_values["total"].setText(str(len(enrollments)))
             self.enrollment_stat_values["active"].setText(str(sum(
@@ -2585,23 +2675,6 @@ class DashboardPage(QWidget):
 
     def open_notifications(self):
         """Open the dashboard and scroll to the notification section."""
-        if not self.portal.preview:
-            try:
-                inbox = self.portal.request("notifications", limit=50)
-            except PortalError as error:
-                self.handle_error(error)
-                return
-            self.notification_list.clear()
-            for entry in inbox["items"]:
-                status = "Unread" if entry["read_at"] is None else "Read"
-                self.notification_list.addItem(
-                    f"{status} · {entry['created_at']} · {entry['title']} — {entry['message']}"
-                )
-            if not inbox["items"]:
-                self.notification_list.addItem("Your inbox is empty.")
-            self.inbox_loaded = True
-            self.notice_summary.setText("Your latest 50 notifications.")
-            self.notification_button.setText(f"🔔 {inbox['unread']}")
         self.show_page(0)
         # Wait briefly for the dashboard page to become visible
         QTimer.singleShot(
@@ -2613,10 +2686,6 @@ class DashboardPage(QWidget):
 
     def update_notification_badge(self):
         """Show the number of notifications in the top bar."""
-        if not self.portal.preview:
-            if not getattr(self, "inbox_loaded", False):
-                self.notification_button.setText("🔔 Inbox")
-            return
         no_notifications_message = (
             "No items need attention in the loaded records."
         )
@@ -3013,6 +3082,9 @@ class DashboardPage(QWidget):
 
     def stop_sync(self):
         self.poll_timer.stop()
+        inbox_timer = getattr(self, "inbox_timer", None)
+        if inbox_timer is not None:
+            inbox_timer.stop()
         self.revision += 1
 
     def mark_updated(self):
