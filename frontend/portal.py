@@ -1583,6 +1583,39 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
+        self.services_button = PortalButton("Academic tools", "secondary")
+        services = QMenu(self.services_button)
+        academic_action = services.addAction("Academic record search")
+        academic_progress_action = services.addAction("Academic progress")
+        reports_action = services.addAction("Reports & analytics")
+        attendance_action = services.addAction("Attendance")
+        gradebook_action = services.addAction("Gradebook")
+        lecturer_action = services.addAction("Lecturer directory")
+        materials_action = services.addAction("Learning materials")
+        assignments_action = services.addAction("Assignments")
+        submissions_action = services.addAction("Submissions")
+        timetable_action = services.addAction("Timetable")
+        finance_action = services.addAction("School fees and finance")
+        user_management_action = services.addAction("User management")
+        academic_action.triggered.connect(lambda: self.open_integrations("academic"))
+        academic_progress_action.triggered.connect(self.open_academic_progress)
+        reports_action.triggered.connect(self.open_reports_analytics)
+        attendance_action.triggered.connect(lambda: self.open_integrations("attendance"))
+        gradebook_action.triggered.connect(self.open_gradebook)
+        lecturer_action.triggered.connect(lambda: self.open_integrations("lecturers"))
+        materials_action.triggered.connect(self.open_learning_materials)
+        assignments_action.triggered.connect(self.open_assignments)
+        submissions_action.triggered.connect(self.open_submissions)
+        timetable_action.triggered.connect(lambda checked=False: self.open_timetable())
+        finance_action.triggered.connect(lambda checked=False: self.open_finance())
+        user_management_action.triggered.connect(lambda checked=False: self.open_user_management())
+        user_management_action.setVisible(bool(set(self.user.get("roles", [])) & {"Administrator", "Super Administrator"}))
+        lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
+        gradebook_action.setVisible("gradebook" in self.portal.actions)
+        academic_progress_action.setVisible(self.lecturer or "Student" in self.user.get("roles", []) or self.user["staff"])
+        reports_action.setVisible(self.lecturer or self.user["staff"] or "Student" in self.user.get("roles", []))
+        self.services_button.setMenu(services)
+        bar.addWidget(self.services_button)
         bar.addStretch()
         self.global_search = QLineEdit()
         self.global_search.setMaximumWidth(230)
@@ -2639,21 +2672,21 @@ class DashboardPage(QWidget):
             )
             self._update_analytics_chart()
 
-        checks = []
-        inactive = sum(s.status.casefold() != "active" for s in students)
-        withdrawn = sum(e.status.casefold() == "withdrawn" for e in enrollments)
-        missing_lessons = sum(c.total_lessons is None for c in courses)
-        if inactive:
-            checks.append(f"{inactive} student record(s) are not active")
-        if withdrawn:
-            checks.append(f"{withdrawn} enrolment record(s) are withdrawn")
-        if missing_lessons:
-            checks.append(f"{missing_lessons} course(s) have no lesson total")
-        self.notice_summary.setText(
-            "Record checks from this snapshot; the current API does not provide server notifications."
-        )
-        self.notification_list.clear()
-        self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
+            checks = []
+            inactive = sum(s.status.casefold() != "active" for s in students)
+            withdrawn = sum(e.status.casefold() == "withdrawn" for e in enrollments)
+            missing_lessons = sum(c.total_lessons is None for c in courses)
+            if inactive:
+                checks.append(f"{inactive} student record(s) are not active")
+            if withdrawn:
+                checks.append(f"{withdrawn} enrolment record(s) are withdrawn")
+            if missing_lessons:
+                checks.append(f"{missing_lessons} course(s) have no lesson total")
+            self.notice_summary.setText(
+                "Record checks from this snapshot; the current API does not provide server notifications."
+            )
+            self.notification_list.clear()
+            self.notification_list.addItems(checks or ["No items need attention in the loaded records."])
         if hasattr(self, "enrollment_stat_values"):
             self.enrollment_stat_values["total"].setText(str(len(enrollments)))
             self.enrollment_stat_values["active"].setText(str(sum(
@@ -2674,18 +2707,81 @@ class DashboardPage(QWidget):
         self.render_recent_activity()
 
     def open_notifications(self):
-        """Open the dashboard and scroll to the notification section."""
-        self.show_page(0)
-        # Wait briefly for the dashboard page to become visible
-        QTimer.singleShot(
-            150,
-            lambda: self.dashboard_scroll.ensureWidgetVisible(
-                self.notifications_card, 0, 20
-            )
-        )
+        dialog = IntegrationHub(self, self.portal, "notifications")
+        dialog.exec()
+        count = getattr(dialog, "unread_count", None)
+        if count is not None:
+            self.notification_button.setText(f"🔔 {count}")
+            self.notification_button.setToolTip(f"{count} unread notification(s)")
+
+    def load_inbox_count(self):
+        if self.portal.preview or self.inbox_task is not None:
+            return
+        task = InboxCountTask(self.portal)
+        self.inbox_task = task
+        task.signals.finished.connect(self.inbox_count_loaded)
+        QThreadPool.globalInstance().start(task)
+
+    @pyqtSlot(object)
+    def inbox_count_loaded(self, outcome):
+        self.inbox_task = None
+        if isinstance(outcome, PortalError):
+            self.notification_button.setText("🔔")
+            self.notification_button.setToolTip("Unread count unavailable · open notifications for details.")
+            return
+        count = outcome["unread"]
+        self.notification_button.setText(f"🔔 {count}")
+        self.notification_button.setToolTip(f"{count} unread notification(s)")
+
+    def open_integrations(self, section="services"):
+        dialog = IntegrationHub(self, self.portal, section)
+        dialog.exec()
+
+    def open_gradebook(self):
+        try:
+            from .gradebook import open_gradebook
+            open_gradebook(self, self.portal)
+        except PortalError as error:
+            self.handle_error(error)
+
+    def open_academic_progress(self):
+        from .academic_progress import open_academic_progress
+        open_academic_progress(self, self.portal)
+
+    def open_reports_analytics(self):
+        from .reports_analytics import open_reports_analytics
+        open_reports_analytics(self, self.portal)
+
+    def open_learning_materials(self):
+        from .learning_materials import LearningMaterialsWindow
+        LearningMaterialsWindow(self, self.portal).exec()
+
+    def open_assignments(self):
+        from .assignments import AssignmentWindow
+        AssignmentWindow(self, self.portal).exec()
+
+    def open_submissions(self):
+        from .submissions import SubmissionsWindow
+        SubmissionsWindow(self, self.portal).exec()
+
+    def open_timetable(self):
+        from .timetable import TimetableWindow
+        TimetableWindow(self, self.portal).exec()
+
+    def open_finance(self):
+        from .finance import FinanceWindow
+        FinanceWindow(self, self.portal).exec()
+
+    def open_user_management(self):
+        from .user_management import UserManagementWindow
+        UserManagementWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
-        """Show the number of notifications in the top bar."""
+        """Preview uses local checks; live unread count is loaded from the inbox."""
+        if not self.portal.preview:
+            self.notification_button.setText("🔔")
+            self.notification_button.setToolTip("Open your notifications to load the server unread count.")
+            return
         no_notifications_message = (
             "No items need attention in the loaded records."
         )
