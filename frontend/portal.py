@@ -1664,7 +1664,11 @@ class DashboardPage(QWidget):
         gradebook_action = services.addAction("Gradebook")
         lecturer_action = services.addAction("Lecturer directory")
         if self.user["staff"] and not self.portal.preview:
-            services.addAction("Class allocation · awaiting backend integration").setEnabled(False)
+            if "list_classes" in self.portal.actions:
+                from .classes26 import Classes
+                services.addAction("Class allocation").triggered.connect(lambda: Classes(self,self.portal).exec())
+            else:
+                services.addAction("Class allocation · unavailable").setEnabled(False)
         materials_action = services.addAction("Learning materials")
         assignments_action = services.addAction("Assignments")
         submissions_action = services.addAction("Submissions")

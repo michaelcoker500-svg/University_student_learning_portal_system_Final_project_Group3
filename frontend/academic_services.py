@@ -1,5 +1,5 @@
 """Release 23 extensions to Academic tools. No database or network client here."""
-
+from PyQt6 import sip
 from pathlib import Path
 from datetime import datetime
 from PyQt6.QtCore import Qt, QThreadPool, QTimer, QSaveFile, QIODevice
@@ -551,7 +551,12 @@ class ServiceWindow(QDialog):
         ):
             add("Save page as PDF", self.export_page)
         add("Close", self.reject)
-        QTimer.singleShot(0, lambda: self.safe(self.start) if self.isVisible() else None)
+        QTimer.singleShot(
+            0,
+            lambda: self.safe(self.start)
+            if not sip.isdeleted(self) and self.isVisible()
+            else None
+        )
 
     def open_search_module(self):
         row = self.table.currentRow()

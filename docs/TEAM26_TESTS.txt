@@ -1,0 +1,50 @@
+Isolated PostgreSQL restore, API, loopback HTTPS, PyQt6 offscreen
+Migration twice OK
+Integrity twice OK
+roster create, order, edit, delete OK
+marks OK
+old document, bell and submission OK
+QR, timetable, teaching review OK
+QR reports and version restoration passed
+notification control and audit passed
+class CRUD, bulk and transfer rollback passed
+two simultaneous writes for one seat OK
+teaching document history and restoration OK
+retry delivery OK
+API survey OK
+exam OK
+final results OK
+drop OK
+finance OK
+archive OK
+special pass, locks OK
+5 roles, role and permission changes, invalidation passed
+restricted activity export OK
+Release 24 database checks passed. 116 academic and account actions in local code. Start or restart the host.
+HTTPS certificate verified.
+PASS health and directory read, API v1, 0.0 seconds
+Sign-in and snapshot passed. Roles: ['Student']
+PASS my_classes
+Sign-in and snapshot passed. Roles: ['Administrator']
+PASS team_status
+PASS list_classes
+PASS qr_session_history
+Sign-in and snapshot passed. Roles: ['Lecturer']
+PASS qr_session_history
+Sign-in and snapshot passed. Roles: ['Registrar']
+PASS list_classes
+PASS qr_session_history
+Sign-in and snapshot passed. Roles: ['Super Administrator']
+PASS team_status
+PASS list_classes
+PASS qr_session_history
+PASS access_catalogue
+Class allocation GUI and roster OK
+real TLS API, PyQt results OK
+owner controls OK
+
+Unit suite
+----------------------------------------------------------------------
+Ran 123 tests in 3.867s
+
+OK

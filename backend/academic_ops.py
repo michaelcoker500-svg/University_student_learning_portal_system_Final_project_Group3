@@ -64,7 +64,7 @@ def capabilities(w):
         ):
             a.update(["link_assignment", "save_submission_grade"])
     if "submission_history" in a:a.add("previous_file")
-    return a | records24.actions(w)
+    return a | records24.actions(w) | team26.actions(w)
 
 
 def interval(start, end):
@@ -390,7 +390,7 @@ def admin_summary(c, w):
 def admin_health(c, w):
     return one(
         c,
-        "SELECT current_setting('server_version') postgres_version,pg_database_size(current_database()) database_bytes,now() server_time,(SELECT count(*) FROM uslp.reminder_jobs WHERE sent_at IS NULL AND due_at<=now()) due_jobs",
+        "SELECT current_setting('server_version') postgres_version,pg_database_size(current_database()) database_bytes,now() server_time,(SELECT count(*) FROM uslp.reminder_jobs WHERE sent_at IS NULL AND cancelled_at IS NULL AND failure IS NULL AND due_at<=now()) due_jobs",
     )
 
 
@@ -427,7 +427,7 @@ def deliver_due(c):
             text("""WITH sent AS (INSERT INTO uslp.deadline_deliveries
         SELECT r.id,a.user_id,r.due_at FROM uslp.teaching_resources r JOIN uslp.enrollments e USING(offering_id)
         JOIN uslp.student_accounts a USING(student_id) JOIN uslp.users u USING(user_id)
-        WHERE r.kind='assignment' AND r.published AND NOT r.closed AND u.is_active AND e.status='enrolled'
+        WHERE r.kind='assignment' AND r.published AND NOT r.closed AND NOT r.archived AND u.is_active AND e.status='enrolled'
         AND r.due_at>now() AND r.due_at<=now()+make_interval(hours=>:h)
         AND NOT EXISTS(SELECT 1 FROM uslp.student_submissions s WHERE s.enrollment_id=e.enrollment_id AND s.resource_id=r.id)
         ON CONFLICT DO NOTHING RETURNING *)
@@ -438,11 +438,12 @@ def deliver_due(c):
 
     for job in rows(
         c,
-        "SELECT * FROM uslp.reminder_jobs WHERE sent_at IS NULL AND due_at<=now() ORDER BY due_at LIMIT 50 FOR UPDATE SKIP LOCKED",
+        "SELECT * FROM uslp.reminder_jobs WHERE sent_at IS NULL AND cancelled_at IS NULL AND failure IS NULL AND due_at<=now() ORDER BY due_at LIMIT 50 FOR UPDATE SKIP LOCKED",
     ):
         try:
             w = Access.load(c, job["author_id"])
         except PortalError:
+            c.execute(text("UPDATE uslp.reminder_jobs SET failure='Author unavailable',revision=revision+1 WHERE id=:id"),job)
             continue
         if not c.scalar(
             text(
@@ -452,9 +453,9 @@ def deliver_due(c):
             ),
             dict(o=job["offering_id"], **scope(w)),
         ):
+            c.execute(text("UPDATE uslp.reminder_jobs SET failure='Author no longer assigned',revision=revision+1 WHERE id=:id"),job)
             continue
-        announce(c, job["offering_id"], job["title"], job["message"])
-        c.execute(text("UPDATE uslp.reminder_jobs SET sent_at=now() WHERE id=:id"), job)
+        team26.deliver(c,job)
 
 
 OPERATIONS = {
@@ -669,3 +670,9 @@ WRITES.update(["confirm_import", "export_csv"])
 from . import records24
 OPERATIONS.update({f.__name__:f for f in records24.READS+records24.WRITES})
 WRITES.update(f.__name__ for f in records24.WRITES)
+
+
+# USLP26 integration
+from . import team26
+OPERATIONS.update({f.__name__: f for f in team26.READS + team26.WRITES})
+WRITES.update(f.__name__ for f in team26.WRITES)
