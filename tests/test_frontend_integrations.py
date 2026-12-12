@@ -3,10 +3,11 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QPushButton
 
 from frontend.integrations import AcademicSearchDialog, AttendanceDialog, LecturerManagerDialog, NotificationsDialog
-from frontend.portal_client import PortalError
+from frontend.portal_client import Portal, PortalError
+from frontend.qr_dialog import QRDialog
 
 
 class FakePortal:
@@ -31,6 +32,41 @@ class FrontendIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_qr_actions_follow_snapshot_for_partial_permissions(self):
+        portal = FakePortal({"attendance_sessions": {"items": [], "next_offset": None}})
+        portal.user = {"roles": ["Student"]}
+        portal.actions = {"attendance_sessions", "close_qr_session"}
+        dialog = QRDialog(None, portal)
+        labels = {b.text() for b in dialog.findChildren(QPushButton)}
+        self.assertIn("Close attendance…", labels)
+        self.assertNotIn("Open new QR window", labels)
+        self.assertNotIn("Check in", labels)
+        dialog.close()
+
+    def test_submit_only_qr_account_does_not_load_staff_records(self):
+        portal = FakePortal({})
+        portal.actions = {"submit_qr_attendance"}
+        dialog = QRDialog(None, portal)
+        self.assertTrue(hasattr(dialog, "token"))
+        self.assertFalse(hasattr(dialog, "sessions"))
+        self.assertEqual(portal.calls, [])
+        dialog.close()
+
+    def test_invalid_capabilities_preserve_previous_snapshot(self):
+        portal = Portal()
+        portal.actions = {"gradebook"}
+        data = dict(user={}, actions="gradebook", lookups={}, students=[], courses=[], enrollments=[])
+        with self.assertRaises(PortalError):
+            portal.apply_snapshot(data)
+        self.assertEqual(portal.actions, {"gradebook"})
+
+    def test_valid_empty_directory_replaces_previous_records(self):
+        portal = Portal()
+        portal.students = {42: object()}
+        data = dict(user={}, actions=[], lookups={}, students=[], courses=[], enrollments=[])
+        self.assertTrue(portal.apply_snapshot(data))
+        self.assertEqual(portal.students, {})
 
     def test_academic_search_uses_documented_pagination_fields(self):
         portal = FakePortal({"academic_records": {
@@ -60,6 +96,21 @@ class FrontendIntegrationTests(unittest.TestCase):
         dialog.mark_one()
         self.assertEqual(portal.calls[1], ("mark_notifications_read", {"id": 9}))
         self.assertEqual(dialog.unread_count, 0)
+        dialog.close()
+
+    def test_inbox_paging_keeps_position_on_failure(self):
+        portal = FakePortal({"notifications": {"items": [{"id": i} for i in range(100)], "unread": 7}})
+        dialog = NotificationsDialog(None, portal)
+        portal.responses["notifications"] = PortalError("offline", 503)
+        dialog.older.click()
+        self.assertEqual(dialog.offset, 0)
+        self.assertEqual(dialog.table.rowCount(), 100)
+        portal.responses["notifications"] = {"items": [{"id": 101}], "unread": 7}
+        dialog.older.click()
+        self.assertEqual(portal.calls[-1], ("notifications", {"limit": 100, "offset": 100}))
+        self.assertEqual(dialog.offset, 100)
+        self.assertTrue(dialog.newer.isEnabled())
+        self.assertFalse(dialog.older.isEnabled())
         dialog.close()
 
     def test_network_failure_does_not_clear_current_notification_view(self):

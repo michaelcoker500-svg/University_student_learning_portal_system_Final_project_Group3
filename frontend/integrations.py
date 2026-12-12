@@ -122,8 +122,17 @@ class NotificationsDialog(ApiDialog):
         reload_button = QPushButton("Refresh")
         one.clicked.connect(self.mark_one)
         all_button.clicked.connect(self.mark_all)
-        reload_button.clicked.connect(self.load)
+        reload_button.clicked.connect(lambda: self.load())
         controls.addWidget(self.unread); controls.addStretch()
+        self.offset = 0
+        self.newer = QPushButton("Newer")
+        self.older = QPushButton("Older")
+        self.newer.setEnabled(False)
+        self.older.setEnabled(False)
+        self.newer.clicked.connect(lambda: self.load(max(0, self.offset - 100)))
+        self.older.clicked.connect(lambda: self.load(self.offset + 100))
+        controls.addWidget(self.newer)
+        controls.addWidget(self.older)
         controls.addWidget(one); controls.addWidget(all_button); controls.addWidget(reload_button)
         self.layout.addLayout(controls)
         self.unread_count = None
@@ -137,8 +146,9 @@ class NotificationsDialog(ApiDialog):
         else:
             self.load()
 
-    def load(self):
-        data = self.call("notifications", limit=100, offset=0)
+    def load(self, offset=None):
+        offset = self.offset if offset is None else offset
+        data = self.call("notifications", limit=100, offset=offset)
         if data is None:
             return
         items = data.get("items")
@@ -146,6 +156,13 @@ class NotificationsDialog(ApiDialog):
                 or type(data.get("unread")) is not int or data["unread"] < 0):
             self.status.setText("The server returned an unexpected notification response.")
             return
+        if not items and offset > self.offset:
+            self.older.setEnabled(False)
+            self.status.setText("You have reached the oldest notification.")
+            return
+        self.offset = offset
+        self.newer.setEnabled(offset > 0)
+        self.older.setEnabled(len(items) == 100)
         self.items = {row.get("id"): row for row in items}
         self.table.setRowCount(len(items))
         for r, item in enumerate(items):

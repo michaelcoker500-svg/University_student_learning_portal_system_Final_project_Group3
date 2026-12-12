@@ -138,11 +138,14 @@ class Form(QDialog):
             allowed = {".pdf",".docx"} if getattr(self, "submission_file",False) else {".pdf"}
             if self.file_path.suffix.lower() not in allowed:
                 raise ValueError("Choose " + " or ".join(sorted(allowed)))
-            if not 0 < self.file_path.stat().st_size <= 5 * 1024 * 1024:
+            limit = 5 * 1024 * 1024
+            with self.file_path.open("rb") as attachment:
+                contents = attachment.read(limit + 1)
+            if not 0 < len(contents) <= limit:
                 raise ValueError("Select a file between 1 byte and 5 MiB.")
             result["file"] = {
                 "filename": self.file_path.name,
-                "base64": base64.b64encode(self.file_path.read_bytes()).decode("ascii"),
+                "base64": base64.b64encode(contents).decode("ascii"),
             }
         return result
 

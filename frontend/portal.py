@@ -6,6 +6,7 @@ import json
 import sys
 from collections import Counter
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from .portal_client import DEFAULT_PROFILE, SAVED_PROFILE, Portal, PortalError
@@ -29,7 +30,6 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
-    QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
@@ -256,6 +256,7 @@ DARK_THEME_STYLES = """
 """
 
 
+@lru_cache(maxsize=2)
 def application_stylesheet(theme="light"):
     return DESIGN_STYLES + APP_STYLE_EXTRAS + (DARK_THEME_STYLES if theme == "dark" else "")
 
@@ -277,28 +278,6 @@ class PortalCard(QFrame):
         self.content_layout = QVBoxLayout(self)
         self.content_layout.setContentsMargins(16, 14, 16, 14)
         self.content_layout.setSpacing(10)
-        self._shadow = QGraphicsDropShadowEffect(self)
-        self._shadow.setColor(QColor(67, 42, 31, 36))
-        self._shadow.setOffset(0, 3)
-        self._shadow.setBlurRadius(0)
-        self.setGraphicsEffect(self._shadow)
-        self._hover_animation = QPropertyAnimation(self._shadow, b"blurRadius", self)
-        self._hover_animation.setDuration(150)
-        self._hover_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-    def enterEvent(self, event):
-        self._animate_shadow(13)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._animate_shadow(0)
-        super().leaveEvent(event)
-
-    def _animate_shadow(self, radius):
-        self._hover_animation.stop()
-        self._hover_animation.setStartValue(self._shadow.blurRadius())
-        self._hover_animation.setEndValue(radius)
-        self._hover_animation.start()
 
 
 class WarmCanvas(QFrame):
@@ -307,13 +286,30 @@ class WarmCanvas(QFrame):
     def __init__(self, dark=False, parent=None):
         super().__init__(parent)
         self.dark = bool(dark)
+        self.backdrops = {}
 
     def set_dark(self, dark):
         self.dark = bool(dark)
         self.update()
 
     def paintEvent(self, event):
+        ratio = self.devicePixelRatioF()
+        key = (self.width(), self.height(), ratio)
+        if getattr(self, "_backdrop_size", None) != key:
+            self.backdrops.clear()
+            self._backdrop_size = key
+        if self.dark not in self.backdrops:
+            bitmap = QPixmap(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
+            bitmap.setDevicePixelRatio(ratio)
+            self.paint_backdrop(bitmap)
+            self.backdrops[self.dark] = bitmap
         painter = QPainter(self)
+        painter.drawPixmap(0, 0, self.backdrops[self.dark])
+        painter.end()
+        super().paintEvent(event)
+
+    def paint_backdrop(self, bitmap):
+        painter = QPainter(bitmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QColor("#202126" if self.dark else "#F2E8E2"))
         for center, radius, color in (
@@ -329,7 +325,6 @@ class WarmCanvas(QFrame):
             gradient.setColorAt(1, QColor(color.red(), color.green(), color.blue(), 0))
             painter.fillRect(self.rect(), gradient)
         painter.end()
-        super().paintEvent(event)
 
 
 class ProgressRing(QWidget):
@@ -718,6 +713,7 @@ class RecordForm(AnimatedDialog):
         self.setWindowTitle(title)
         self.setMinimumWidth(460)
         self.layout = QFormLayout(self)
+        self.layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.layout.setContentsMargins(24, 22, 24, 18)
         self.layout.setHorizontalSpacing(18)
         self.layout.setVerticalSpacing(13)
@@ -800,6 +796,7 @@ class StudentProfileDialog(AnimatedDialog):
         layout.setContentsMargins(24, 22, 24, 18)
         layout.setSpacing(14)
         heading = QLabel(student.name)
+        heading.setTextFormat(Qt.TextFormat.PlainText)
         heading.setObjectName("welcomeHeading")
         layout.addWidget(heading)
         details = QFormLayout()
@@ -807,16 +804,22 @@ class StudentProfileDialog(AnimatedDialog):
         details.setVerticalSpacing(10)
         for label, value in (
             ("Official student ID", student.number),
+            ("Roster position", student.cell(student.roster_number)),
+            ("Given name(s)", student.first_name or "Not provided"),
+            ("Surname", student.last_name or "Not provided"),
             ("Programme", student.programme),
             ("Department", student.department or "Not provided"),
             ("Semester", student.cell(student.study_level)),
             ("Gender", student.cell(student.gender)),
+            ("Admission date", student.admitted_on or "Not provided"),
             ("Email", student.email.strip() if student.email and student.email.strip() else "Not provided"),
             ("Phone Number", student.phone_number.strip()
              if student.phone_number and student.phone_number.strip() else "Not provided"),
             ("Status", student.status.title()),
         ):
-            details.addRow(label, QLabel(value))
+            field = QLabel(value)
+            field.setTextFormat(Qt.TextFormat.PlainText)
+            details.addRow(label, field)
         layout.addLayout(details)
         section = QLabel("Enrolments in the current snapshot")
         section.setObjectName("panelHeading")
@@ -827,6 +830,13 @@ class StudentProfileDialog(AnimatedDialog):
             [f"{e.course_code} · {e.course}  —  {e.term}  ({e.status.title()})" for e in matching]
             or ["No enrolments in the current snapshot."]
         )
+        for row, enrollment in enumerate(matching):
+            enrolment_list.item(row).setData(Qt.ItemDataRole.UserRole, enrollment.id)
+        if matching:
+            enrolment_list.setAccessibleName("Enrolments · activate to view details")
+            enrolment_list.itemActivated.connect(
+                lambda item: parent.open_enrollment_details(item.data(Qt.ItemDataRole.UserRole), self)
+            )
         layout.addWidget(enrolment_list)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
@@ -845,6 +855,7 @@ class CourseProfileDialog(AnimatedDialog):
         layout.setContentsMargins(24, 22, 24, 18)
         layout.setSpacing(14)
         heading = QLabel(course.title)
+        heading.setTextFormat(Qt.TextFormat.PlainText)
         heading.setObjectName("welcomeHeading")
         layout.addWidget(heading)
         details = QFormLayout()
@@ -856,11 +867,13 @@ class CourseProfileDialog(AnimatedDialog):
             ("Department", course.department),
             ("Total lessons", course.cell(course.total_lessons)),
             ("Semesters with enrolments", ", ".join(semesters) or "No enrolment terms in this snapshot"),
-            ("Assigned lecturer", "Not provided by the current API"),
-            ("Course status", "Not provided by the current API"),
+            ("Assigned lecturer", course.assigned_lecturers or "Unavailable in this snapshot"),
+            ("Course status", "Unavailable in this snapshot" if course.is_active is None
+             else "Active" if course.is_active else "Inactive"),
         ]
         for label, value in rows:
             item = QLabel(value)
+            item.setTextFormat(Qt.TextFormat.PlainText)
             item.setWordWrap(True)
             details.addRow(label, item)
         layout.addLayout(details)
@@ -1254,7 +1267,7 @@ class EnrollmentChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.counts = [0, 0, 0]
-        self.dark = False
+        self.dark = QApplication.instance().property("uslpTheme") == "dark"
         self.setMinimumHeight(155)
         self.setAccessibleName("Enrolment status chart")
 
@@ -1308,7 +1321,7 @@ class BreakdownChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.items = []
-        self.dark = False
+        self.dark = QApplication.instance().property("uslpTheme") == "dark"
         self.setMinimumHeight(120)
 
     def set_dark(self, dark):
@@ -1362,7 +1375,7 @@ class DonutChart(QWidget):
         super().__init__(parent)
         self.items = []
         self.total = 0
-        self.dark = False
+        self.dark = QApplication.instance().property("uslpTheme") == "dark"
         self.setMinimumHeight(170)
 
     def set_dark(self, dark):
@@ -1502,7 +1515,6 @@ class DashboardPage(QWidget):
         self.pending = None
         self.pending_revision = None
         self.inbox_task = None
-        self.empty_snapshot_streak = 0
         self.pending_action = None
         self.poll_timer = QTimer(self)
         # Poll gently in the background. Explicit page changes still trigger a
@@ -1611,8 +1623,10 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
-        if not self.portal.preview and self.portal.actions.intersection({"open_qr_session","submit_qr_attendance","create_class_session"}):
-            from .qr_dialog import QRDialog
+        from .qr_dialog import QRDialog, session_controls_available
+        if not self.portal.preview and (
+            "submit_qr_attendance" in self.portal.actions or session_controls_available(self.portal.actions)
+        ):
             qr_button = PortalButton("QR attendance", "secondary")
             qr_button.clicked.connect(lambda: QRDialog(self, self.portal).exec())
             bar.addWidget(qr_button)
@@ -1624,6 +1638,8 @@ class DashboardPage(QWidget):
         attendance_action = services.addAction("Attendance")
         gradebook_action = services.addAction("Gradebook")
         lecturer_action = services.addAction("Lecturer directory")
+        if self.user["staff"] and not self.portal.preview:
+            services.addAction("Class allocation · awaiting backend integration").setEnabled(False)
         materials_action = services.addAction("Learning materials")
         assignments_action = services.addAction("Assignments")
         submissions_action = services.addAction("Submissions")
@@ -1642,6 +1658,11 @@ class DashboardPage(QWidget):
         timetable_action.triggered.connect(lambda checked=False: self.open_timetable())
         finance_action.triggered.connect(lambda checked=False: self.open_finance())
         user_management_action.triggered.connect(lambda checked=False: self.open_user_management())
+        if not self.portal.preview:
+            for action, required in ((materials_action, "list_resources"), (assignments_action, "list_resources"),
+                                     (submissions_action, "list_submissions"), (timetable_action, "list_timetable"),
+                                     (finance_action, "list_fees")):
+                action.setVisible(required in self.portal.actions)
         user_management_action.setVisible("list_accounts" in self.portal.actions if not self.portal.preview else bool(set(self.user.get("roles", [])) & {"Administrator", "Super Administrator"}))
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
@@ -1653,6 +1674,8 @@ class DashboardPage(QWidget):
         bar.addWidget(self.services_button)
         bar.addStretch()
         self.global_search = QLineEdit()
+        self.global_search.setClearButtonEnabled(True)
+        self.global_search.setMaxLength(150)
         self.global_search.setMaximumWidth(230)
         self.global_search.setPlaceholderText("Search loaded records · Ctrl+K")
         self.global_search.setAccessibleName("Search loaded student, course and enrolment records")
@@ -1707,8 +1730,6 @@ class DashboardPage(QWidget):
         if self.lecturer_directory_available:
             self.lecturer_widget = self.lecturer_page()
             self.lecturer_index = self.pages.addWidget(self.lecturer_widget)
-        self.page_effects = {}
-        self.page_fade = None
         content.addWidget(self.pages)
         main.addWidget(sidebar)
         main.addWidget(panel)
@@ -1718,7 +1739,7 @@ class DashboardPage(QWidget):
         moon_color = "#FFFFFF" if self.theme_mode == "dark" else "#17365D"
         self.appearance_toggle.setText("")
         self.appearance_toggle.setIcon(moon_icon(moon_color))
-        self.appearance_toggle.setToolTip("Toggle theme")
+        self.appearance_toggle.setToolTip("Switch to light mode" if self.theme_mode == "dark" else "Switch to dark mode")
         self.appearance_toggle.setAccessibleName(
             "Switch to light mode" if self.theme_mode == "dark" else "Switch to dark mode"
         )
@@ -1997,18 +2018,16 @@ class DashboardPage(QWidget):
         reports.clicked.connect(self.open_reports_analytics)
         add_quick_button(reports)
         self.quick_buttons["view_reports"] = reports
-        materials = PortalButton("Learning materials", "secondary")
-        materials.clicked.connect(self.open_learning_materials)
-        add_quick_button(materials)
-        self.quick_buttons["learning_materials"] = materials
-        assignments = PortalButton("Assignments", "secondary")
-        assignments.clicked.connect(self.open_assignments)
-        add_quick_button(assignments)
-        self.quick_buttons["assignments"] = assignments
-        submissions = PortalButton("Submissions", "secondary")
-        submissions.clicked.connect(self.open_submissions)
-        add_quick_button(submissions)
-        self.quick_buttons["submissions"] = submissions
+        coursework = PortalButton("Coursework", "secondary")
+        coursework_menu = QMenu(coursework)
+        if self.portal.preview or "list_resources" in self.portal.actions:
+            coursework_menu.addAction("Learning materials", self.open_learning_materials)
+            coursework_menu.addAction("Assignments", self.open_assignments)
+        if self.portal.preview or "list_submissions" in self.portal.actions:
+            coursework_menu.addAction("Submissions", self.open_submissions)
+        coursework.setMenu(coursework_menu)
+        if coursework_menu.actions():
+            add_quick_button(coursework)
         refresh = PortalButton("Refresh overview", "secondary")
         refresh.setObjectName("quickButton")
         refresh.clicked.connect(self.refresh_overview)
@@ -2901,29 +2920,70 @@ class DashboardPage(QWidget):
             f"{count} notification(s). Click to view."
         )
 
-    def search_records(self):
-        query = self.global_search.text().strip().casefold()
-        if not query:
-            return
-        for index, key in enumerate(("students", "courses", "enrollments"), 1):
-            table = self.tables[key]
+    def directory_matches(self, query):
+        directories = [(index, key, self.tables[key]) for index, key in
+                       enumerate(("students", "courses", "enrollments"), 1)]
+        if self.lecturer_directory_available:
+            directories.append((self.lecturer_index, "lecturers", self.lecturer_table))
+        for index, key, table in directories:
+            matches = 0
             for row in range(table.rowCount()):
                 cells = [table.item(row, column).text() for column in range(table.columnCount())
                          if table.item(row, column)]
-                if query in " ".join(cells).casefold():
-                    self.show_page(index)
-                    if key == "students" and key in self.status_filters:
-                        self.status_filters[key].setCurrentIndex(0)
-                    self.searches[key].setText(self.global_search.text())
-                    table.selectRow(row)
-                    table.setFocus()
-                    self.sync_label.setText("Showing a match in loaded records")
-                    return
+                if cells and query.casefold() in " ".join(cells).casefold():
+                    title = " · ".join(cells[:4 if key == "enrollments" else 3])
+                    yield self.names[index] + " — " + title, (index, key, table.item(row, 0).data(Qt.ItemDataRole.UserRole))
+                    matches += 1
+                    if matches == 50:
+                        break
+
+    def search_records(self):
+        query = self.global_search.text().strip()
+        if not query:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Search results")
+        dialog.resize(620, 380)
+        layout = QVBoxLayout(dialog)
+        results = QListWidget()
+        for label, target in self.directory_matches(query):
+            item = QListWidgetItem(label, results)
+            item.setData(Qt.ItemDataRole.UserRole, target)
+        layout.addWidget(QLabel("Loaded records · up to 50 per directory" if results.count()
+                                else "No matching records in your loaded directories."))
+        layout.addWidget(results)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        open_button = buttons.addButton("Open record", QDialogButtonBox.ButtonRole.AcceptRole)
+        open_button.setEnabled(bool(results.count()))
+        results.setCurrentRow(0)
+        results.itemActivated.connect(dialog.accept)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
         if not self.portal.preview and "search_portal" in self.portal.actions:
+            remote = buttons.addButton("Search classes, resources and inbox", QDialogButtonBox.ButtonRole.ActionRole)
+            remote.clicked.connect(lambda: dialog.done(2))
+        layout.addWidget(buttons)
+        choice = dialog.exec()
+        if choice == 2:
             from .academic_services import launch
             launch(self, "search_portal", query=query)
-            return
-        self.sync_label.setText("No matches in the records currently loaded")
+        elif choice == QDialog.DialogCode.Accepted and results.currentItem():
+            index, key, record_id = results.currentItem().data(Qt.ItemDataRole.UserRole)
+            table = self.lecturer_table if key == "lecturers" else self.tables[key]
+            for row in range(table.rowCount()):
+                if table.item(row, 0).data(Qt.ItemDataRole.UserRole) == record_id:
+                    for filters in (self.status_filters, self.department_filters, self.programme_filters,
+                                    self.course_filters, self.year_filters, self.semester_filters):
+                        if key in filters:
+                            filters[key].setCurrentIndex(0)
+                    field = self.lecturer_search if key == "lecturers" else self.searches[key]
+                    field.setText(query)
+                    self.show_page(index)
+                    table.selectRow(row)
+                    table.scrollToItem(table.item(row, 0))
+                    table.setFocus()
+                    return
+            self.sync_label.setText("Record no longer available. Refresh the directory.")
 
     def open_report(self):
         DashboardReportDialog(self, self.portal).exec()
@@ -3166,11 +3226,18 @@ class DashboardPage(QWidget):
         except PortalError as error:
             self.handle_error(error)
             return
+        self.open_enrollment_details(enrollment.id, self)
+
+    def open_enrollment_details(self, enrollment_id, parent):
+        enrollment = self.portal.enrollments.get(enrollment_id)
+        if enrollment is None:
+            self.handle_error(PortalError("This enrolment is no longer in the current snapshot."))
+            return
         student = next((record for record in self.portal.students.values()
                         if record.number == enrollment.student_number), None)
         course = next((record for record in self.portal.courses.values()
                        if record.code == enrollment.course_code), None)
-        EnrollmentProfileDialog(self, enrollment, student, course).exec()
+        EnrollmentProfileDialog(parent, enrollment, student, course).exec()
 
     def view_selected_student(self):
         try:
@@ -3229,29 +3296,11 @@ class DashboardPage(QWidget):
     def show_page(self, index):
         if not 0 <= index < self.pages.count():
             return
-        changed_page = self.pages.currentIndex() != index
-        if changed_page:
-            page = self.pages.widget(index)
-            effect = self.page_effects.get(index)
-            if effect is None:
-                effect = QGraphicsOpacityEffect(page)
-                # page.setGraphicsEffect(effect)
-                self.page_effects[index] = effect
-            if self.page_fade is not None:
-                self.page_fade.stop()
-                self.page_fade.setTargetObject(effect)
-            effect.setOpacity(0.0)
         self.pages.setCurrentIndex(index)
-        if changed_page:
-            if self.page_fade is None:
-                self.page_fade = QPropertyAnimation(effect, b"opacity", self)
-                self.page_fade.setDuration(145)
-                self.page_fade.setEasingCurve(QEasingCurve.Type.OutCubic)
-            self.page_fade.setStartValue(0.0)
-            self.page_fade.setEndValue(1.0)
-            self.page_fade.start()
         self.heading.setText(self.names[index])
         for button, page_index in zip(self.menu_buttons, self.menu_page_indices):
+            if button.property("active") == (page_index == index):
+                continue
             button.setProperty("active", page_index == index)
             button.setIcon(sidebar_icon(self.nav_kinds[page_index],
                                         "#17191D" if page_index == index else "#E5EDF5"))
@@ -3333,7 +3382,6 @@ class DashboardPage(QWidget):
         if revision != self.revision or not self.poll_timer.isActive() or QApplication.activeModalWidget() is not None:
             return
         if isinstance(outcome, PortalError):
-            self.empty_snapshot_streak = 0
             action_requested = self.pending_action is not None
             self.pending_action = None
             if outcome.status in (401, 403) or action_requested:
@@ -3342,32 +3390,7 @@ class DashboardPage(QWidget):
                 self.sync_label.setText("Reconnecting · showing last update")
             return
         try:
-            # A complete, successful response with every collection suddenly
-            # empty can happen while the live service is being updated. Keep
-            # showing the last good snapshot until that same state is confirmed.
-            # The warning stays visible; no fake records are introduced.
-            snapshot_dropped_records = isinstance(outcome, dict) and any(
-                isinstance(outcome.get(key), list) and not outcome[key] and getattr(self.portal, key)
-                for key in ("students", "courses", "enrollments")
-            )
-            actions = outcome.get("actions") if isinstance(outcome, dict) else None
-            same_access = (
-                isinstance(actions, (list, tuple, set))
-                and outcome.get("user") == self.portal.user
-                and set(actions) == self.portal.actions
-            )
-            if snapshot_dropped_records and same_access:
-                self.empty_snapshot_streak += 1
-                if self.empty_snapshot_streak < 3:
-                    self.sync_label.setText(
-                        f"Server snapshot is empty ({self.empty_snapshot_streak}/3) Â· showing last update"
-                    )
-                    self.pending_action = None
-                    return
-            else:
-                self.empty_snapshot_streak = 0
             changed = self.portal.apply_snapshot(outcome)
-            self.empty_snapshot_streak = 0
         except PortalError as error:
             self.pending_action = None
             self.sync_label.setText(str(error))
@@ -3401,29 +3424,6 @@ class DashboardPage(QWidget):
         if error.status == 401:
             self.logout_requested.emit()
 
-    def should_hold_empty_snapshot(self, data):
-        """Retain visible records until an all-empty live snapshot is confirmed."""
-        dropped_records = isinstance(data, dict) and any(
-            isinstance(data.get(key), list) and not data[key] and getattr(self.portal, key)
-            for key in ("students", "courses", "enrollments")
-        )
-        actions = data.get("actions") if isinstance(data, dict) else None
-        same_access = (
-            isinstance(actions, (list, tuple, set))
-            and data.get("user") == self.portal.user
-            and set(actions) == self.portal.actions
-        )
-        if dropped_records and same_access:
-            self.empty_snapshot_streak += 1
-            if self.empty_snapshot_streak < 3:
-                self.sync_label.setText(
-                    f"Server snapshot is empty ({self.empty_snapshot_streak}/3) - showing last update"
-                )
-                return True
-        else:
-            self.empty_snapshot_streak = 0
-        return False
-
     def refresh(self):
         self.revision += 1
         try:
@@ -3431,10 +3431,7 @@ class DashboardPage(QWidget):
                 changed = self.portal.refresh()
             else:
                 data = self.portal.request("snapshot")
-                if self.should_hold_empty_snapshot(data):
-                    return False
                 changed = self.portal.apply_snapshot(data)
-                self.empty_snapshot_streak = 0
         except PortalError as error:
             self.handle_error(error)
             return False

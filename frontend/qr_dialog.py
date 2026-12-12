@@ -22,6 +22,16 @@ def minutes(value):
     return box
 
 
+def session_controls_available(actions):
+    return "attendance_sessions" in actions and bool(
+        {"create_class_session", "attendance_offerings"} <= actions
+        or actions.intersection({
+            "open_qr_session", "refresh_qr_token", "close_qr_session",
+            "lecturer_check_in", "lecturer_check_out",
+        })
+    )
+
+
 class QRDialog(QDialog):
     def __init__(self, parent, portal):
         super().__init__(parent)
@@ -37,7 +47,7 @@ class QRDialog(QDialog):
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setWordWrap(True)
         self.layout_box.addWidget(self.message)
-        if "create_class_session" in portal.actions:
+        if session_controls_available(portal.actions):
             self.sessions = QComboBox()
             self.form.addRow("Class session", self.sessions)
             self.present = minutes(5)
@@ -45,24 +55,28 @@ class QRDialog(QDialog):
             self.form.addRow("Present window from class start (minutes)", self.present)
             self.form.addRow("Code lifetime (minutes)", self.lifetime)
             self.rotation = QTimer(self)
+            self.rotation.setTimerType(Qt.TimerType.PreciseTimer)
             self.rotation.setSingleShot(True)
-            self.rotation.timeout.connect(
-                lambda: self.run(lambda: self.display(True)) if self.isVisible() else None
-            )
+            self.rotation.timeout.connect(self.expire_code)
             self.finished.connect(lambda *_: self.rotation.stop())
             self.sessions.currentIndexChanged.connect(lambda *_: self.rotation.stop())
             if "lecturer_check_in" in portal.actions:
                 self.button("Lecturer check-in", lambda: self.teaching("lecturer_check_in"))
+            if "lecturer_check_out" in portal.actions:
                 self.button("Lecturer check-out", lambda: self.teaching("lecturer_check_out"))
-            self.button("Open new QR window", lambda: self.display(False))
-            self.button("Refresh existing QR code", lambda: self.display(True))
-            self.button("Create class session…", self.create)
-            self.button("Close attendance…", self.close_session)
+            if "open_qr_session" in portal.actions:
+                self.button("Open new QR window", lambda: self.display(False))
+            if "refresh_qr_token" in portal.actions:
+                self.button("Refresh existing QR code", lambda: self.display(True))
+            if {"create_class_session", "attendance_offerings"} <= portal.actions:
+                self.button("Create class session…", self.create)
+            if "close_qr_session" in portal.actions:
+                self.button("Close attendance…", self.close_session)
             self.sessions.currentIndexChanged.connect(self.image.clear)
             self.sessions.currentIndexChanged.connect(self.message.clear)
             self.button("Reload class list", self.load_sessions)
             self.run(self.load_sessions)
-        if "Student" in portal.user["roles"]:
+        if "submit_qr_attendance" in portal.actions:
             self.token = QLineEdit()
             self.token.setPlaceholderText("Enter phone code or scan a desktop QR")
             self.form.addRow("Class QR code", self.token)
@@ -167,8 +181,13 @@ class QRDialog(QDialog):
             fields["present_minutes"] = self.present.value()
         r = self.portal.request("refresh_qr_token" if refresh else "open_qr_session", **fields)
         self.rotation.stop()
-        if r["token"].startswith("https:"):
-            self.rotation.start(self.lifetime.value() * 60000)
+        self.rotate_mobile = r["token"].startswith("https:") and "refresh_qr_token" in self.portal.actions
+        expiry = datetime.fromisoformat(r["expires_at"])
+        remaining = (expiry - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            self.image.clear()
+            raise ValueError("The returned QR code has expired. Check the class time and device clock.")
+        self.rotation.start(max(1, int(remaining * 1000)))
         bitmap = qrcode.make(r["token"]).convert("RGB")
         image = QImage(
             bitmap.tobytes(), bitmap.width, bitmap.height, bitmap.width * 3, QImage.Format.Format_RGB888
@@ -180,6 +199,12 @@ class QRDialog(QDialog):
             ("Scan on phone · " if r["token"].startswith("https:") else "")
             + f"Session {sid} · code expires {r['expires_at']}"
         )
+
+    def expire_code(self):
+        self.image.clear()
+        self.message.setText("QR code expired.")
+        if self.isVisible() and self.rotate_mobile:
+            self.run(lambda: self.display(True))
 
     def close_session(self):
         sid = self.sessions.currentData()

@@ -270,9 +270,16 @@ class Portal:
 
     def apply_snapshot(self, data):
         try:
-            user, actions, lookups = data["user"], set(data["actions"]), data["lookups"]
+            user, capabilities, lookups = data["user"], data["actions"], data["lookups"]
+            if not isinstance(user, dict) or not isinstance(lookups, dict):
+                raise TypeError
+            if not isinstance(capabilities, list) or not all(isinstance(action, str) for action in capabilities):
+                raise TypeError
+            actions = set(capabilities)
             collections = {}
             for key, model in (("students", Student), ("courses", Course), ("enrollments", Enrollment)):
+                if not isinstance(data[key], list):
+                    raise TypeError
                 collections[key] = {row["id"]: model.from_row(row) for row in data[key]}
         except (TypeError, KeyError) as error:
             raise PortalError("This GUI and backend use different record formats. Check out compatible versions.", 502) from error
