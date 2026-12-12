@@ -79,8 +79,8 @@ MANAGE = f"(:manage OR (:teach AND {ASSIGNED}))"
 TEAM = f"(:staff OR (:lecturer AND {ASSIGNED}))"
 ENROLLED = """EXISTS(SELECT 1 FROM uslp.enrollments e JOIN uslp.student_accounts a USING(student_id)
     WHERE e.offering_id=o.offering_id AND a.user_id=:uid AND e.status='enrolled')"""
-VISIBLE = f"({TEAM} OR {MANAGE} OR (:student AND r.published AND {ENROLLED}))"
-SUB_VISIBLE = f"({TEAM} OR {MANAGE} OR (:student AND EXISTS(SELECT 1 FROM uslp.student_accounts a WHERE a.student_id=e.student_id AND a.user_id=:uid)))"
+VISIBLE = f"(({TEAM} AND r.published) OR {MANAGE} OR (:student AND r.published AND {ENROLLED}))"
+SUB_VISIBLE = f"({MANAGE} OR (:student AND EXISTS(SELECT 1 FROM uslp.student_accounts a WHERE a.student_id=e.student_id AND a.user_id=:uid)))"
 RESOURCE_FROM = """ FROM uslp.teaching_resources r JOIN uslp.course_offerings o USING(offering_id)
     JOIN uslp.courses c USING(course_id) """
 SUB_FROM = """ FROM uslp.student_submissions sub JOIN uslp.teaching_resources r ON r.id=sub.resource_id
@@ -96,7 +96,7 @@ def list_resources(conn, who, kind, limit=100, offset=0):
         "items": rows(
             conn,
             """SELECT r.id,r.offering_id,c.course_code,r.title,r.instructions,
-        r.due_at,r.published,r.version,f.filename"""
+        r.due_at,r.published,r.version,f.filename,r.assessment_id,r.max_marks,r.allow_late,r.allow_resubmit,r.closed"""
             + RESOURCE_FROM
             + """
         LEFT JOIN uslp.coursework_files f ON f.resource_id=r.id
@@ -115,7 +115,7 @@ def list_submissions(conn, who, limit=100, offset=0):
         "items": rows(
             conn,
             """SELECT sub.id,r.title,c.course_code,d.student_number,d.full_name,
-        sub.answer,sub.feedback,sub.submitted_at,sub.version,f.filename"""
+        sub.answer,sub.feedback,sub.submitted_at,sub.version,f.filename,sub.enrollment_id,r.id AS assignment_id,r.assessment_id,r.max_marks,sub.submitted_at>r.due_at AS late"""
             + SUB_FROM
             + """
         LEFT JOIN uslp.coursework_files f ON f.submission_id=sub.id WHERE """
@@ -141,6 +141,15 @@ def attachment(conn, column, key, file):
         raise PortalError("Invalid file contents.") from None
     if not 1 <= len(contents) <= 5 * 1024 * 1024:
         raise PortalError("Choose a non-empty attachment up to 5 MiB.")
+    from .documents import validate
+    from hashlib import sha256
+
+    validate(name, contents, column == "submission_id")
+    conn.execute(
+        text(f"""INSERT INTO uslp.document_history({column},filename,contents,uploaded_by,sha256)
+       VALUES(:k,:n,:data,current_setting('uslp.actor_user_id')::bigint,:digest)"""),
+        dict(k=key, n=name, data=contents, digest=sha256(contents).hexdigest()),
+    )
     # column is one of two fixed internal constants.
     conn.execute(
         text(f"""INSERT INTO uslp.coursework_files({column},filename,contents)
@@ -166,6 +175,10 @@ def download_coursework(conn, who, kind, id):
     else:
         raise PortalError("Invalid attachment type.")
     result = one(conn, "SELECT f.filename,f.contents" + query, **scope(who), id=positive(id), kind=kind)
+    conn.execute(
+        text("INSERT INTO uslp.operation_history(actor,operation,record_key) VALUES(:u,:op,:k)"),
+        dict(u=who.user_id, op="download_" + kind, k=str(id)),
+    )
     return {
         "filename": result["filename"],
         "base64": base64.b64encode(result["contents"]).decode("ascii"),
@@ -213,7 +226,7 @@ def update_resource(
         conn,
         """UPDATE uslp.teaching_resources r SET title=:title,instructions=:instructions,
         published=:published,due_at=:due,version=version+1 FROM uslp.course_offerings o
-        WHERE r.offering_id=o.offering_id AND r.id=:id AND r.version=:version AND r.kind=:kind AND """
+        WHERE r.offering_id=o.offering_id AND r.id=:id AND r.version=:version AND r.kind=:kind AND (r.assessment_id IS NULL OR (r.title=:title AND r.due_at=:due)) AND """
         + MANAGE
         + " RETURNING r.id,r.version",
         **scope(who),
@@ -231,7 +244,7 @@ def submit_work(conn, who, assignment_id, answer, file=None):
         """INSERT INTO uslp.student_submissions(resource_id,enrollment_id,answer)
         SELECT r.id,e.enrollment_id,:answer FROM uslp.teaching_resources r
         JOIN uslp.enrollments e USING(offering_id) JOIN uslp.student_accounts a USING(student_id)
-        WHERE r.id=:id AND r.kind='assignment' AND r.published AND r.due_at>=clock_timestamp()
+        WHERE r.id=:id AND r.kind='assignment' AND r.published AND NOT r.closed AND (r.allow_late OR r.due_at>=clock_timestamp())
         AND e.status='enrolled' AND a.user_id=:uid FOR SHARE OF r,e RETURNING id,version""",
         id=positive(assignment_id),
         uid=who.user_id,
@@ -276,16 +289,23 @@ def schedule_class(conn, who, offering_id, topic, starts_at, ends_at, room):
     )
 
 
-def change_schedule(conn, who, id, version, topic=None, starts_at=None, ends_at=None, room=None, cancelled=False):
+def change_schedule(
+    conn, who, id, version, topic=None, starts_at=None, ends_at=None, room=None, cancelled=False
+):
     if topic is None and starts_at is None and ends_at is None and cancelled is False:
         return one(
-            conn, attendance.OFFERINGS + """
+            conn,
+            attendance.OFFERINGS
+            + """
             UPDATE uslp.class_sessions s SET room=:room FROM offerings o
             WHERE o.offering_id=s.offering_id AND o.team_access AND NOT s.cancelled
               AND s.class_session_id=:id AND s.schedule_version=:version
               AND s.room IS DISTINCT FROM :room
             RETURNING s.class_session_id AS id,s.schedule_version AS version""",
-            **attendance.write_scope(who), id=positive(id), version=positive(version), room=label(room,120)
+            **attendance.write_scope(who),
+            id=positive(id),
+            version=positive(version),
+            room=label(room, 120),
         )
     if type(cancelled) is not bool:
         raise PortalError("Choose a valid cancellation status.")

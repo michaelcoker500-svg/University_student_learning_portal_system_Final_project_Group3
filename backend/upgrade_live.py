@@ -18,7 +18,19 @@ def apply(conn, runtime):
 
     grant_runtime(conn, {"user": runtime, "dbname": conn.info.dbname}, False)
     role = sql.Identifier(runtime)
+    conn.execute(
+        (Path(__file__).parent / "database/23_academic_operations.sql").read_text(encoding="utf8")
+    )
     for grant in (
+        "SELECT(login_epoch) ON uslp.users",
+        "SELECT,INSERT,DELETE ON uslp.import_previews",
+        "SELECT,INSERT ON uslp.advising_notes,uslp.surveys,uslp.survey_participation,uslp.survey_responses",
+        "USAGE ON SEQUENCE uslp.advising_notes_id_seq,uslp.surveys_id_seq",
+        "INSERT,SELECT ON uslp.previous_attempts,uslp.deadline_deliveries",
+        "SELECT,DELETE ON uslp.coursework_files",
+        "SELECT,INSERT,UPDATE ON uslp.registration_windows,uslp.registration_requests,uslp.calendar_entries,uslp.teaching_log,uslp.phone_codes,uslp.reminder_jobs",
+        "INSERT ON uslp.document_history,uslp.operation_history",
+        "USAGE ON SEQUENCE uslp.registration_requests_id_seq,uslp.calendar_entries_id_seq,uslp.reminder_jobs_id_seq,uslp.document_history_id_seq,uslp.operation_history_id_seq",
         "SELECT,INSERT,UPDATE,DELETE ON uslp.account_invitations",
         "SELECT,INSERT,UPDATE ON uslp.fee_structures,uslp.assessments,uslp.grades",
         "INSERT,UPDATE(staff_number,first_name,last_name,department_id,email,phone_number,gender,is_active,updated_at,user_id) ON uslp.lecturers",

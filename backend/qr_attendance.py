@@ -1,4 +1,5 @@
 import hashlib
+from .phone_page import origin
 import secrets
 from datetime import timedelta
 from sqlalchemy import text
@@ -64,7 +65,12 @@ def open_qr_session(conn, who, class_session_id, present_minutes, token_minutes)
         if closed:
             raise PortalError("Attendance has already been closed for this class.", 409)
         raise PortalError("A QR window already exists. Choose Refresh existing QR code.", 409)
-    return {"token": token, "expires_at": expires.isoformat()}
+    if origin():
+        conn.execute(
+            text("UPDATE uslp.qr_windows SET phone_required=true WHERE class_session_id=:i"),
+            {"i": class_session_id},
+        )
+    return {"token": display_token(token, bool(origin())), "expires_at": expires.isoformat()}
 
 
 def refresh_qr_token(conn, who, class_session_id, token_minutes):
@@ -81,20 +87,48 @@ def refresh_qr_token(conn, who, class_session_id, token_minutes):
     ).scalar()
     if expiry is None:
         raise PortalError("No open QR session.", 409)
-    return {"token": token, "expires_at": expiry.isoformat()}
+    required = conn.scalar(
+        text("SELECT phone_required FROM uslp.qr_windows WHERE class_session_id=:i"),
+        {"i": class_session_id},
+    )
+    return {"token": display_token(token, required), "expires_at": expiry.isoformat()}
+
+
+def display_token(token, required):
+    if required and not origin():
+        raise PortalError("Restore the configured phone origin to refresh this window.", 409)
+    return origin() + "/attendance/verify#" + token if required else token
+
+
+def issue_code(conn, who, token):
+    return _verify(conn, who, token, True)
 
 
 def submit_qr_attendance(conn, who, token):
+    return _verify(conn, who, token, False)
+
+
+def _verify(conn, who, token, issue):
     if "Student" not in who.roles or not who.read_scope("attendance")["student"]:
         raise PortalError("Student attendance access required.", 403)
-    if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+    if not isinstance(token, str) or not token.isascii():
+        raise PortalError("Invalid code.")
+    redeem = not issue and len(token) == 12
+    if not redeem and len(token) != 43:
         raise PortalError("Invalid QR token.", 400)
-    params = {"hash": digest(token), "uid": who.user_id}
+    params = {"hash": digest(token.upper() if redeem else token), "uid": who.user_id}
+    if redeem:
+        params["hash"] = conn.scalar(
+            text("SELECT token_hash FROM uslp.phone_codes WHERE code_hash=:hash AND user_id=:uid"),
+            params,
+        )
+        if not params["hash"]:
+            raise PortalError("Invalid verification code.", 409)
     window = (
         conn.execute(
             text("""SELECT w.*, s.offering_id, (s.starts_at AT TIME ZONE 'UTC')::date AS day
         FROM uslp.qr_windows w JOIN uslp.class_sessions s USING(class_session_id)
-        WHERE token_hash=:hash FOR UPDATE OF w"""),
+        WHERE token_hash=:hash AND NOT s.cancelled AND s.starts_at<=clock_timestamp() AND s.ends_at>clock_timestamp() FOR UPDATE OF w"""),
             params,
         )
         .mappings()
@@ -105,10 +139,12 @@ def submit_qr_attendance(conn, who, token):
         raise PortalError(
             "This QR code expired, was refreshed, or was closed. Scan the displayed code again.", 409
         )
+    if window["phone_required"] != (issue or redeem):
+        raise PortalError("Scan on your phone and enter the personal verification code.", 403)
     eid = conn.scalar(
         text("""SELECT e.enrollment_id FROM uslp.enrollments e
         JOIN uslp.student_accounts a USING(student_id) WHERE a.user_id=:uid
-        AND e.offering_id=:offering AND e.status='enrolled' AND e.enrolled_on<=:day"""),
+        AND e.offering_id=:offering AND e.status='enrolled' AND e.enrolled_on<=:day FOR SHARE OF e"""),
         {"uid": who.user_id, "offering": window["offering_id"], "day": window["day"]},
     )
     if eid is None:
@@ -116,6 +152,23 @@ def submit_qr_attendance(conn, who, token):
             "Your linked student profile needs an active enrolment in this offering on the class date.",
             403,
         )
+    if issue:
+        code = secrets.token_hex(6).upper()
+        expires = min(window["expires_at"], now + timedelta(minutes=2))
+        conn.execute(
+            text("""INSERT INTO uslp.phone_codes(user_id,class_session_id,token_hash,code_hash,expires_at)
+         VALUES(:uid,:sid,:hash,:code,:expires) ON CONFLICT(user_id,class_session_id)
+         DO UPDATE SET token_hash=excluded.token_hash,code_hash=excluded.code_hash,expires_at=excluded.expires_at,used_at=NULL"""),
+            dict(**params, sid=window["class_session_id"], code=digest(code), expires=expires),
+        )
+        return {"code": code, "expires_at": expires.isoformat()}
+    if redeem and not conn.scalar(
+        text("""UPDATE uslp.phone_codes SET used_at=clock_timestamp()
+        WHERE user_id=:uid AND class_session_id=:sid AND code_hash=:code AND token_hash=:hash
+        AND used_at IS NULL AND expires_at>clock_timestamp() RETURNING true"""),
+        dict(**params, sid=window["class_session_id"], code=digest(token.upper())),
+    ):
+        raise PortalError("Expired or previously used verification code.", 409)
     status = "present" if now <= window["present_until"] else "late"
     aid = conn.execute(
         text("""INSERT INTO uslp.attendance

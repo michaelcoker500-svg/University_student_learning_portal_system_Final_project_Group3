@@ -10,7 +10,7 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
-    QVBoxLayout,
+    QVBoxLayout, QScrollArea, QWidget,
 )
 
 
@@ -89,10 +89,14 @@ class AcademicProgressWindow(QDialog):
         self.is_student = "Student" in self.user.get("roles", []) and not self.user.get("staff")
         self.load_error = None
         self.setWindowTitle("Academic Progress")
-        self.resize(1240, 760)
+        area = (parent or self).screen().availableGeometry()
+        self.resize(min(1240, int(area.width() * .94)), min(760, int(area.height() * .88)))
         self.rows = self._load_rows()
+        self._enrolments = [dict(r) for r in self.rows]
         self._gradebook_task = None
         self._build()
+        if hasattr(self, "load_results_button"):
+            self.load_published_results()
 
     def _load_rows(self):
         if self.portal.preview:
@@ -124,7 +128,7 @@ class AcademicProgressWindow(QDialog):
                 "course": enrollment.course,
                 "registered_credits": course.credits if course is not None else None,
                 "earned_credits": None,
-                "result": "Not supplied by current API",
+                "result": "Awaiting marks" if "gradebook" in self.portal.actions else "Marks unavailable",
                 "official_grade": "Not supplied by current API",
                 "status": enrollment.status.title() if enrollment.status else "Not available",
                 "alert": "",
@@ -146,12 +150,25 @@ class AcademicProgressWindow(QDialog):
         return rows
 
     def _build(self):
-        root = QVBoxLayout(self)
+        shell = QVBoxLayout(self)
+        shell.setContentsMargins(12, 10, 12, 10)
+        header = QHBoxLayout()
+        self.back_button = QPushButton("← Back to dashboard")
+        self.back_button.setAutoDefault(False)
+        self.back_button.clicked.connect(self.reject)
+        header.addWidget(self.back_button)
+        shell.addLayout(header)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        shell.addWidget(self.scroll, 1)
+        body = QWidget()
+        root = QVBoxLayout(body)
         root.setContentsMargins(24, 22, 24, 22)
         root.setSpacing(12)
         heading = QLabel("Academic Progress")
         heading.setObjectName("welcomeHeading")
-        root.addWidget(heading)
+        header.addWidget(heading, 1)
         self.mode = QLabel(
             "PREVIEW MODE · fictional examples · unofficial and not university policy" if self.portal.preview else
             "Live view · only records returned within your account's access scope"
@@ -170,7 +187,7 @@ class AcademicProgressWindow(QDialog):
         self.gradebook_status.setObjectName("panelDescription")
         root.addWidget(self.gradebook_status)
         if not self.portal.preview and "gradebook" in self.portal.actions:
-            self.load_results_button = QPushButton("Load published assessment marks")
+            self.load_results_button = QPushButton("Refresh published marks")
             self.load_results_button.clicked.connect(self.load_published_results)
             root.addWidget(self.load_results_button, alignment=Qt.AlignmentFlag.AlignLeft)
             self.gradebook_status.setText("Published marks load in the background when requested.")
@@ -188,7 +205,12 @@ class AcademicProgressWindow(QDialog):
             value = QLabel("—"); value.setObjectName("cardValue")
             caption = QLabel(title); caption.setObjectName("cardTitle")
             box.addWidget(caption); box.addWidget(value)
-            metrics.addWidget(card, index // 3, index % 3)
+            if not self.portal.preview and key in ("targets","attention","earned"):
+                card.setParent(self)
+                card.hide()
+            else:
+                pos = metrics.count()
+                metrics.addWidget(card, pos // 3, pos % 3)
             self.metric_labels[key] = value
         root.addLayout(metrics)
 
@@ -216,10 +238,20 @@ class AcademicProgressWindow(QDialog):
 
         self.table = QTableWidget(0, len(self.HEADERS))
         self.table.setHorizontalHeaderLabels(self.HEADERS)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        header = self.table.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.sectionClicked.connect(self._expand_column)
+        self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        self.table.setWordWrap(False)
+        self.search.setMinimumWidth(145)
+        if not self.portal.preview:
+            self.table.setColumnHidden(8, True)
+            self.table.setColumnHidden(10, True)
+        root.addWidget(QLabel("Click a column heading to show its full contents."))
         self.table.setAlternatingRowColors(True); self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.itemSelectionChanged.connect(self._show_profile)
+        self.table.setMinimumHeight(240)
         root.addWidget(self.table, 1)
         self.profile = QLabel("Select a row to view the available student and semester details.")
         self.profile.setObjectName("panelDescription"); self.profile.setWordWrap(True)
@@ -257,6 +289,7 @@ class AcademicProgressWindow(QDialog):
         footer.addWidget(reports)
         close = QPushButton("Close"); close.clicked.connect(self.accept); footer.addWidget(close)
         root.addLayout(footer)
+        self.scroll.setWidget(body)
         self._render()
 
     def _refresh_filter_options(self):
@@ -308,7 +341,8 @@ class AcademicProgressWindow(QDialog):
             self.load_error = str(result)
             self.gradebook_status.setText(f"Published marks could not be loaded: {result}")
             return
-        self.rows = [r for r in self.rows if r.get("status") != "Published assessment mark"]
+        self.rows = [dict(r, result="No published mark") for r in self._enrolments]
+        matches = {(str(r["student_id"]), r["course_code"], r["semester"], r["academic_year"]): r for r in self.rows}
         students = {s.number: s for s in self.portal.students.values()}
         own_ids = {row["student_id"] for row in self.rows}
         linked_number = str(self.user.get("student_number") or self.user.get("linked_student_number") or "")
@@ -322,6 +356,11 @@ class AcademicProgressWindow(QDialog):
                     number = next(iter(own_ids))
                 if not number or (own_ids and str(number) not in own_ids):
                     continue
+            row = matches.pop((str(number), mark.get("course_code"), mark.get("semester_name"), mark.get("session_name")), None)
+            if row is not None:
+                row["result"] = f"Published assessment: {mark['mark_percent']}% · {mark.get('title', 'Assessment')}"
+                appended += 1
+                continue
             student = students.get(number) if number else None
             self.rows.append({
                 "student_id": number or "Not supplied",
@@ -346,6 +385,18 @@ class AcademicProgressWindow(QDialog):
             f"Loaded {appended} authorized published assessment mark record(s). "
             "GPA and official grades are not calculated.")
         self._render()
+
+    def _expand_column(self, column):
+        self._fit_column(column, True)
+        self.table.horizontalScrollBar().setValue(self.table.columnViewportPosition(column) + self.table.horizontalScrollBar().value())
+
+    def _fit_column(self, column, expand=False):
+        header = self.table.horizontalHeader()
+        title = max(header.sectionSizeHint(column), header.fontMetrics().horizontalAdvance(self.HEADERS[column]) + 54)
+        fm = self.table.fontMetrics()
+        width = max((fm.horizontalAdvance(self.table.item(r, column).text()) + 32
+                     for r in range(self.table.rowCount())), default=title)
+        self.table.setColumnWidth(column, max(title, width if expand else min(width, 320)))
 
     def _render(self, *_):
         query = self.search.text().strip().casefold()
@@ -389,12 +440,17 @@ class AcademicProgressWindow(QDialog):
                     elif self.portal.preview:
                         value = f"{value} · preview"
                 item = QTableWidgetItem(str(value if value not in (None, "") else "Not supplied"))
+                item.setToolTip(item.text())
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table.setItem(row_index, column, item)
+        for col in range(self.table.columnCount()):
+            if not self.table.isColumnHidden(col):
+                self._fit_column(col)
         self.empty.setVisible(not filtered)
         self._update_chart(filtered)
         self._update_alerts(filtered)
         self._update_recent_updates(filtered)
+        self.chart_summary.setWordWrap(True)
         self.chart_summary.setText("Performance trend: unavailable · no approved comparable semester marks were supplied." if not results else
                                    f"Available marks: {results}. Preview averages are illustrative only; no official GPA, grade distribution or ranking is calculated.")
 

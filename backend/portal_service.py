@@ -11,7 +11,7 @@ from threading import Lock
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from . import gradebook
+from . import gradebook, academic_ops, phone_page
 from . import attendance
 from . import qr_attendance
 from .invitations import activate_invitation
@@ -29,12 +29,16 @@ TTL = 8 * 60 * 60
 
 from . import lecturer_api
 
-ACTIONS.update({
-    "list_lecturers": ("courses.manage", lecturer_api.list_lecturers),
-    "get_lecturer": ("courses.manage", lecturer_api.get_lecturer),
-    "add_lecturer": ("academics.manage", lecturer_api.add_lecturer),
-    "edit_lecturer": ("academics.manage", lecturer_api.edit_lecturer),
-})
+ACTIONS.update(
+    {
+        "list_lecturers": ("courses.manage", lecturer_api.list_lecturers),
+        "get_lecturer": ("courses.manage", lecturer_api.get_lecturer),
+        "add_lecturer": ("academics.manage", lecturer_api.add_lecturer),
+        "edit_lecturer": ("academics.manage", lecturer_api.edit_lecturer),
+    }
+)
+
+
 class PortalService:
     def __init__(self, engine):
         self.engine = engine
@@ -55,7 +59,7 @@ class PortalService:
             row = (
                 conn.execute(
                     text("""
-                SELECT user_id,password_hash,is_active,locked_until,failed_login_attempts,
+                SELECT user_id,login_epoch,password_hash,is_active,locked_until,failed_login_attempts,
                        coalesce(locked_until > now(), false) AS locked
                 FROM uslp.users WHERE username=:username FOR UPDATE
             """),
@@ -73,7 +77,8 @@ class PortalService:
                 if verified:
                     user_id = row["user_id"]
                     conn.execute(
-                        text("SELECT set_config('uslp.actor_user_id',:actor,true)"), {"actor": str(user_id)}
+                        text("SELECT set_config('uslp.actor_user_id',:actor,true)"),
+                        {"actor": str(user_id)},
                     )
                     conn.execute(
                         text(
@@ -100,14 +105,51 @@ class PortalService:
         with self.lock:
             now = time.monotonic()
             self.sessions = {k: v for k, v in self.sessions.items() if v[1] > now}
-            self.sessions[token] = (user_id, now + TTL)
+            self.sessions[token] = (user_id, now + TTL, row["login_epoch"])
         return {"token": token}
+
+    def change_password(self, conn, who, current_password, new_password):
+        if (
+            not isinstance(new_password, str)
+            or not 12 <= len(new_password) <= 256
+            or current_password == new_password
+        ):
+            raise PortalError("Choose a different password of 12–256 characters.")
+        if not isinstance(current_password, str) or not 1 <= len(current_password) <= 256:
+            raise PortalError("Enter your current password.")
+        args = {"u": who.user_id}
+        stored = conn.scalar(
+            text("SELECT password_hash FROM uslp.users WHERE user_id=:u FOR UPDATE"), args
+        )
+        try:
+            self.hasher.verify(stored, current_password)
+        except (VerificationError, InvalidHashError):
+            raise PortalError("Current password was not accepted.", 403) from None
+        conn.execute(text("SELECT set_config('uslp.actor_user_id',:u,true)"), {"u": str(who.user_id)})
+        conn.execute(
+            text("UPDATE uslp.users SET password_hash=:h WHERE user_id=:u"),
+            dict(**args, h=self.hasher.hash(new_password)),
+        )
+        return {"sign_in_again": True}
+
+    def phone_verify(self, username, password, token):
+        access = self.login(username, password)["token"]
+        with self.lock:
+            uid, _, epoch = self.sessions.pop(access)
+        with self.engine.begin() as conn:
+            who = Access.load(conn, uid)
+            if (
+                conn.scalar(text("SELECT login_epoch FROM uslp.users WHERE user_id=:u"), {"u": uid})
+                != epoch
+            ):
+                raise PortalError("Sign in again.", 401)
+            return qr_attendance.issue_code(conn, who, token)
 
     def request(self, operation, token, fields):
         if operation == "activate_invitation":
             with self.engine.begin() as conn:
-                require_fields(activate_invitation,(conn,self.hasher),fields)
-                return activate_invitation(conn,self.hasher,**fields)
+                require_fields(activate_invitation, (conn, self.hasher), fields)
+                return activate_invitation(conn, self.hasher, **fields)
         if operation == "login":
             require_fields(self.login, (), fields)
             return self.login(**fields)
@@ -119,44 +161,115 @@ class PortalService:
             if operation == "logout":
                 del self.sessions[token]
                 return {}
-        if operation not in live_modules.OPERATIONS and operation not in qr_attendance.OPERATIONS and operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
+        if (
+            operation != "change_password"
+            and operation not in academic_ops.OPERATIONS
+            and operation not in live_modules.OPERATIONS
+            and operation not in qr_attendance.OPERATIONS
+            and operation not in academic_reads.OPERATIONS
+            and operation not in attendance.OPERATIONS
+            and (
+                operation not in {"snapshot", "audit_log", "student_gender_options"}
+                and operation not in ACTIONS
+                and operation not in gradebook.READS
+                and operation not in gradebook.WRITES
+            )
+        ):
             raise PortalError("Unknown portal action.", 404)
         with self.engine.begin() as conn:
-            if (operation in {"snapshot", "audit_log"} or operation in gradebook.READS) or operation in attendance.READS or operation in academic_reads.READS:
+            if (
+                (operation in {"snapshot", "audit_log"} or operation in gradebook.READS)
+                or operation in attendance.READS
+                or operation in academic_reads.READS
+            ):
                 # All lists in a response come from the same committed database snapshot.
                 conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             try:
                 who = Access.load(conn, session[0])
+                if (
+                    conn.scalar(
+                        text("SELECT login_epoch FROM uslp.users WHERE user_id=:u"), {"u": who.user_id}
+                    )
+                    != session[2]
+                ):
+                    raise PortalError("Account changed. Sign in again.", 401)
             except PortalError:
                 with self.lock:
                     self.sessions.pop(token, None)
                 raise
+            if operation == "change_password":
+                require_fields(self.change_password, (conn, who), fields)
+                return self.change_password(conn, who, **fields)
+            if operation in academic_ops.OPERATIONS:
+                if operation not in academic_ops.capabilities(who):
+                    raise PortalError("Permission denied.", 403)
+                function = academic_ops.OPERATIONS[operation]
+                require_fields(function, (conn, who), fields)
+                conn.execute(
+                    text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid": str(who.user_id)}
+                )
+                result = function(conn, who, **fields)
+                if operation in academic_ops.WRITES:
+                    conn.execute(
+                        text(
+                            "INSERT INTO uslp.operation_history(actor,operation,record_key) VALUES(:u,:op,:k)"
+                        ),
+                        dict(
+                            u=who.user_id,
+                            op=operation,
+                            k=str(
+                                result.get(
+                                    "id",
+                                    result.get(
+                                        "offering_id",
+                                        result.get("class_session_id", result.get("kind", "")),
+                                    ),
+                                )
+                            ),
+                        ),
+                    )
+                return result
             if operation in live_modules.OPERATIONS:
                 if operation not in live_modules.capabilities(who):
                     raise PortalError("Your account lacks permission for this operation.", 403)
                 function = live_modules.OPERATIONS[operation]
                 require_fields(function, (conn, who), fields)
-                conn.execute(text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid":str(who.user_id)})
+                conn.execute(
+                    text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid": str(who.user_id)}
+                )
                 return dashboard_events.notify(conn, operation, function(conn, who, **fields))
             if operation in qr_attendance.OPERATIONS:
                 function = qr_attendance.OPERATIONS[operation]
                 require_fields(function, (conn, who), fields)
-                conn.execute(text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid":str(who.user_id)})
+                conn.execute(
+                    text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid": str(who.user_id)}
+                )
                 return function(conn, who, **fields)
             if operation in academic_reads.OPERATIONS:
                 function = academic_reads.OPERATIONS[operation]
                 require_fields(function, (conn, who), fields)
                 return function(conn, who, **fields)
             if operation in attendance.OPERATIONS:
-                return dashboard_events.notify(conn, operation, attendance.dispatch(conn, who, operation, fields, require_fields))
+                return dashboard_events.notify(
+                    conn, operation, attendance.dispatch(conn, who, operation, fields, require_fields)
+                )
             if operation == "snapshot":
                 result = attendance.advertise(snapshot(conn, who), who)
+                result["actions"].extend(sorted(academic_ops.capabilities(who) | {"change_password"}))
                 if conn.scalar(text("SELECT to_regclass('uslp.teaching_resources') IS NOT NULL")):
                     result["actions"].extend(sorted(live_modules.capabilities(who)))
                     result["lookups"]["class_rooms"] = dashboard_events.rooms(conn, who)
-                    if "Lecturer" in who.roles and "grades.assigned" in who.permissions and conn.scalar(text(
-                            "SELECT EXISTS(SELECT 1 FROM uslp.lecturers WHERE user_id=:id AND is_active)"),{"id":who.user_id}):
-                        result["lookups"]["lecturer_summary"] = live_modules.lecturer_summary(conn,who)
+                    if (
+                        "Lecturer" in who.roles
+                        and "grades.assigned" in who.permissions
+                        and conn.scalar(
+                            text(
+                                "SELECT EXISTS(SELECT 1 FROM uslp.lecturers WHERE user_id=:id AND is_active)"
+                            ),
+                            {"id": who.user_id},
+                        )
+                    ):
+                        result["lookups"]["lecturer_summary"] = live_modules.lecturer_summary(conn, who)
                 if attendance.permitted(who, "create_class_session"):
                     result["actions"].extend(("open_qr_session", "refresh_qr_token", "close_qr_session"))
                 if who.read_scope("attendance")["student"]:
@@ -221,7 +334,9 @@ def database_error(error):
         code = "23503"
     if code in messages:
         return PortalError(messages[code], 409)
-    return PortalError("The database request could not finish. Check PostgreSQL and your local setup.", 503)
+    return PortalError(
+        "The database request could not finish. Check PostgreSQL and your local setup.", 503
+    )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -229,35 +344,55 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/attendance/verify" and phone_page.origin():
+            return phone_page.serve(self)
         if self.path != "/health":
             return self.reply(404, {"error": "Unknown portal action."})
         try:
             with self.server.service.engine.connect() as conn:
                 conn.exec_driver_sql("SELECT 1 FROM uslp.v_student_directory LIMIT 1")
         except SQLAlchemyError:
-            return self.reply(503, {"error": "Database unavailable. Check the backend terminal and PostgreSQL."})
+            return self.reply(
+                503, {"error": "Database unavailable. Check the backend terminal and PostgreSQL."}
+            )
         return self.reply(200, {"status": "ok", "api_version": 1})
 
     def do_POST(self):
         # The API accepts JSON requests from the desktop application.
-        if self.headers.get("Origin") or self.headers.get_content_type() != "application/json":
+        mobile = self.path == "/attendance/verify"
+        if mobile and (not phone_page.origin() or self.headers.get("Origin") != phone_page.origin()):
+            return self.reply(403, {"error": "Invalid phone origin."})
+        if (
+            not mobile and self.headers.get("Origin")
+        ) or self.headers.get_content_type() != "application/json":
             return self.reply(403, {"error": "Use the desktop client."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             max_size = 1024 * 1024 if self.path == "/save_marks" else 32768
-            if self.path in {"/create_resource","/update_resource","/submit_work"}:
+            if self.path in {"/preview_import", "/confirm_import"}:
+                max_size = 512 * 1024
+            if self.path in {"/create_resource", "/update_resource", "/submit_work", "/resubmit_work"}:
                 max_size = 7 * 1024 * 1024
             if not 1 <= size <= max_size:
                 raise PortalError("Invalid request size.", 413)
             fields = json.loads(self.rfile.read(size))
             if not isinstance(fields, dict):
                 raise PortalError("Invalid request.")
+            if mobile:
+                if set(fields) != {"username", "password", "token"}:
+                    raise PortalError("Missing verification fields.")
+                result = self.server.service.phone_verify(**fields)
+                return self.reply(200, result)
             token = self.headers.get("Authorization", "").removeprefix("Bearer ")
             result = self.server.service.request(self.path.removeprefix("/"), token, fields)
         except PortalError as error:
             return self.reply(error.status, {"error": str(error)})
         except DBAPIError as error:
-            print("Database operation failed. SQLSTATE", getattr(error.orig, "sqlstate", "unknown"), file=sys.stderr)
+            print(
+                "Database operation failed. SQLSTATE",
+                getattr(error.orig, "sqlstate", "unknown"),
+                file=sys.stderr,
+            )
             translated = database_error(error)
             return self.reply(translated.status, {"error": str(translated)})
         except (ValueError, TypeError, UnicodeError):
@@ -283,9 +418,32 @@ class Handler(BaseHTTPRequestHandler):
 
 class TeamServer(ThreadingHTTPServer):
     def __init__(self, host, port, engine, context):
+        phone_page.origin()
         self.context = context
         self.service = PortalService(engine)
         super().__init__((host, port), Handler)
+
+    def service_actions(self):
+        super().service_actions()
+        if time.monotonic() < getattr(self, "next_delivery", 0):
+            return
+        self.next_delivery = time.monotonic() + 30
+        if getattr(self, "delivery", None) and self.delivery.is_alive():
+            return
+        from threading import Thread
+
+        self.delivery = Thread(target=self.deliver, daemon=True)
+        self.delivery.start()
+
+    def deliver(self):
+        try:
+            with self.service.engine.begin() as conn:
+                academic_ops.deliver_due(conn)
+        except (SQLAlchemyError, PortalError):
+            print(
+                "Announcement delivery deferred. Check database upgrade and service grants.",
+                file=sys.stderr,
+            )
 
     def get_request(self):
         client, peer = super().get_request()
@@ -307,15 +465,20 @@ def main():
             conn.exec_driver_sql("SELECT 1 FROM uslp.v_student_directory LIMIT 1")
         context, profile = server_identity(args.host, args.port)
         with TeamServer(args.host, args.port, db, context) as server:
-            print(f"Portal API ready at https://{args.host}:{args.port}  |  Database: {config['dbname']}", flush=True)
+            print(
+                f"Portal API ready at https://{args.host}:{args.port}  |  Database: {config['dbname']}",
+                flush=True,
+            )
             print(f"Team connection file: {profile}", flush=True)
             print("Leave this terminal open during live tests. Press Ctrl+C to stop.", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         return 0
     except SQLAlchemyError:
-        print("Database connection failed. Check the PostgreSQL service and run python -m backend.check_database.",
-              file=sys.stderr)
+        print(
+            "Database connection failed. Check the PostgreSQL service and run python -m backend.check_database.",
+            file=sys.stderr,
+        )
         return 1
     except (OSError, ValueError) as error:
         print(f"Portal service could not start: {error}", file=sys.stderr)

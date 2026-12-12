@@ -54,7 +54,7 @@ def notify(conn, operation, result):
     if operation in ("create_resource", "update_resource"):
         row = one(
             conn,
-            """SELECT offering_id,title,kind,published,
+            """SELECT offering_id,title,kind,published,author_id,
             to_char(due_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS due
             FROM uslp.teaching_resources WHERE id=:id""",
             id=result["id"],
@@ -71,6 +71,15 @@ def notify(conn, operation, result):
                 note,
                 broadcast=True,
             )
+            result["notice"] = "published"
+        elif row["kind"] == "assignment" and operation == "create_resource":
+            conn.execute(text("""
+                INSERT INTO uslp.notifications(recipient_user_id,title,message)
+                VALUES (:uid,'Assignment draft saved',:message)
+            """), {"uid":row["author_id"], "message":row["title"] + " · Only you received this notice. Publish to notify students."})
+            result["notice"] = "draft"
+        else:
+            result["notice"] = "unpublished"
     elif operation in ("schedule_class", "change_schedule", "create_class_session"):
         row = one(
             conn,

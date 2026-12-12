@@ -1,8 +1,17 @@
 from datetime import datetime, timedelta, timezone
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap
-from PyQt6.QtWidgets import (QComboBox, QDialog, QFormLayout, QLabel, QLineEdit,
-                             QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+)
 from .portal_client import PortalError
 
 
@@ -35,6 +44,16 @@ class QRDialog(QDialog):
             self.lifetime = minutes(10)
             self.form.addRow("Present window from class start (minutes)", self.present)
             self.form.addRow("Code lifetime (minutes)", self.lifetime)
+            self.rotation = QTimer(self)
+            self.rotation.setSingleShot(True)
+            self.rotation.timeout.connect(
+                lambda: self.run(lambda: self.display(True)) if self.isVisible() else None
+            )
+            self.finished.connect(lambda *_: self.rotation.stop())
+            self.sessions.currentIndexChanged.connect(lambda *_: self.rotation.stop())
+            if "lecturer_check_in" in portal.actions:
+                self.button("Lecturer check-in", lambda: self.teaching("lecturer_check_in"))
+                self.button("Lecturer check-out", lambda: self.teaching("lecturer_check_out"))
             self.button("Open new QR window", lambda: self.display(False))
             self.button("Refresh existing QR code", lambda: self.display(True))
             self.button("Create class session…", self.create)
@@ -45,7 +64,7 @@ class QRDialog(QDialog):
             self.run(self.load_sessions)
         if "Student" in portal.user["roles"]:
             self.token = QLineEdit()
-            self.token.setPlaceholderText("Scan with a USB scanner or paste decoded text")
+            self.token.setPlaceholderText("Enter phone code or scan a desktop QR")
             self.form.addRow("Class QR code", self.token)
             self.button("Check in", self.submit)
             self.token.returnPressed.connect(lambda: self.run(self.submit))
@@ -78,9 +97,13 @@ class QRDialog(QDialog):
         current_index = -1
         for row in self.items("attendance_sessions"):
             sid = row["class_session_id"]
-            if current_index < 0 and datetime.fromisoformat(row["starts_at"]) <= now < datetime.fromisoformat(row["ends_at"]):
+            if current_index < 0 and datetime.fromisoformat(
+                row["starts_at"]
+            ) <= now < datetime.fromisoformat(row["ends_at"]):
                 current_index = self.sessions.count()
-            self.sessions.addItem(f"{sid} · {row['course_code']} · {row['topic']} · {row['starts_at']}", sid)
+            self.sessions.addItem(
+                f"{sid} · {row['course_code']} · {row['topic']} · {row['starts_at']}", sid
+            )
         previous_index = self.sessions.findData(previous)
         if previous_index >= 0:
             self.sessions.setCurrentIndex(previous_index)
@@ -97,7 +120,10 @@ class QRDialog(QDialog):
         today = datetime.now(timezone.utc).date().isoformat()
         for row in self.items("attendance_offerings"):
             if row["starts_on"] <= today <= row["ends_on"]:
-                offers.addItem(f"#{row['offering_id']} · {row['course_code']} · {row['course_title']} · {row['semester_name']}", row["offering_id"])
+                offers.addItem(
+                    f"#{row['offering_id']} · {row['course_code']} · {row['course_title']} · {row['semester_name']}",
+                    row["offering_id"],
+                )
         if not offers.count():
             raise ValueError("No current course offering is available to this account.")
         topic, duration = QLineEdit(), minutes(30)
@@ -110,14 +136,29 @@ class QRDialog(QDialog):
         if box.exec() != QDialog.DialogCode.Accepted:
             return
         now = datetime.now(timezone.utc)
-        r = self.portal.request("create_class_session", offering_id=offers.currentData(), topic=topic.text().strip(),
-                                starts_at=now.isoformat(), ends_at=(now+timedelta(minutes=duration.value())).isoformat())
+        r = self.portal.request(
+            "create_class_session",
+            offering_id=offers.currentData(),
+            topic=topic.text().strip(),
+            starts_at=now.isoformat(),
+            ends_at=(now + timedelta(minutes=duration.value())).isoformat(),
+        )
         self.load_sessions()
         self.sessions.setCurrentIndex(self.sessions.findData(r["class_session_id"]))
         self.message.setText("Class session created. Choose Open new QR window.")
 
+    def teaching(self, action):
+        sid = self.sessions.currentData()
+        if sid is None:
+            raise ValueError("Select your class session.")
+        self.portal.request(action, class_session_id=sid)
+        self.message.setText(
+            "Lecturer check-in saved." if action == "lecturer_check_in" else "Lecturer check-out saved."
+        )
+
     def display(self, refresh):
         import qrcode
+
         sid = self.sessions.currentData()
         if sid is None:
             raise ValueError("Choose a class session.")
@@ -125,24 +166,42 @@ class QRDialog(QDialog):
         if not refresh:
             fields["present_minutes"] = self.present.value()
         r = self.portal.request("refresh_qr_token" if refresh else "open_qr_session", **fields)
+        self.rotation.stop()
+        if r["token"].startswith("https:"):
+            self.rotation.start(self.lifetime.value() * 60000)
         bitmap = qrcode.make(r["token"]).convert("RGB")
-        image = QImage(bitmap.tobytes(), bitmap.width, bitmap.height, bitmap.width*3, QImage.Format.Format_RGB888).copy()
-        self.image.setPixmap(QPixmap.fromImage(image))
-        self.message.setText(f"Session {sid} · code expires {r['expires_at']}")
+        image = QImage(
+            bitmap.tobytes(), bitmap.width, bitmap.height, bitmap.width * 3, QImage.Format.Format_RGB888
+        ).copy()
+        self.image.setPixmap(
+            QPixmap.fromImage(image).scaled(350, 350, Qt.AspectRatioMode.KeepAspectRatio)
+        )
+        self.message.setText(
+            ("Scan on phone · " if r["token"].startswith("https:") else "")
+            + f"Session {sid} · code expires {r['expires_at']}"
+        )
 
     def close_session(self):
         sid = self.sessions.currentData()
         if sid is None:
             return
-        if QMessageBox.question(self,"Close attendance",f"Mark remaining eligible students absent for session {sid}?",
-                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
-            r = self.portal.request("close_qr_session",class_session_id=sid)
+        if (
+            QMessageBox.question(
+                self,
+                "Close attendance",
+                f"Mark remaining eligible students absent for session {sid}?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        ):
+            r = self.portal.request("close_qr_session", class_session_id=sid)
+            self.rotation.stop()
             self.image.clear()
             self.message.setText(f"Closed. Absences recorded: {r['absent_added']}")
 
     def submit(self):
-        r = self.portal.request("submit_qr_attendance",token=self.token.text().strip())
+        r = self.portal.request("submit_qr_attendance", token=self.token.text().strip())
         self.token.clear()
         self.message.setText(f"Checked in: {r['status']} · Attendance ID {r['attendance_id']}")
 
@@ -162,25 +221,30 @@ class QRDialog(QDialog):
             layout.addWidget(view)
             detector = cv2.QRCodeDetector()
             timer = QTimer(box)
+
             def frame():
                 ok, picture = cam.read()
                 if not ok:
                     view.setText("Camera frame unavailable. Close this window to use the text field.")
                     return
                 rgb = cv2.cvtColor(picture, cv2.COLOR_BGR2RGB)
-                h,w,_ = rgb.shape
-                img = QImage(rgb.data,w,h,rgb.strides[0],QImage.Format.Format_RGB888).copy()
+                h, w, _ = rgb.shape
+                img = QImage(rgb.data, w, h, rgb.strides[0], QImage.Format.Format_RGB888).copy()
                 view.setPixmap(QPixmap.fromImage(img).scaledToWidth(480))
-                token,_,_ = detector.detectAndDecode(picture)
+                token, _, _ = detector.detectAndDecode(picture)
                 if token:
                     self.token.setText(token)
                     box.accept()
+
             def safe_frame():
                 try:
                     frame()
                 except (cv2.error, UnicodeError):
                     timer.stop()
-                    view.setText("Unable to read this image. Close this dialog and retry or paste the code.")
+                    view.setText(
+                        "Unable to read this image. Close this dialog and retry or paste the code."
+                    )
+
             timer.timeout.connect(safe_frame)
             timer.start(100)
             box.exec()

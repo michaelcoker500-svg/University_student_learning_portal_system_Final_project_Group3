@@ -104,11 +104,18 @@ class Form(QDialog):
         self.fields[key] = field.isChecked
         self.layout.addRow(field)
 
-    def file(self):
-        field = QPushButton("Choose an optional attachment (up to 5 MiB)")
+    def file(self, submission=False):
+        field = QPushButton(
+            "Choose PDF or DOCX (up to 5 MiB)" if submission else "Choose PDF (up to 5 MiB)"
+        )
 
         def choose():
-            name, _ = QFileDialog.getOpenFileName(self, "Choose attachment")
+            name, _ = QFileDialog.getOpenFileName(
+                self,
+                "Choose attachment",
+                "",
+                "Documents (*.pdf *.docx)" if submission else "PDF (*.pdf)",
+            )
             if name:
                 self.file_path = Path(name)
                 field.setText(self.file_path.name)
@@ -298,9 +305,21 @@ class LiveWindow(QDialog):
     def save(self, form, action, **fixed):
         values = form.values()
         if values is not None:
-            self.portal.request(action, **fixed, **values)
+            result = self.portal.request(action, **fixed, **values)
+            message = "Saved to the portal database."
+            if action in ("create_resource", "update_resource"):
+                message = {
+                    "published": "Published. Notifications sent to active accounts.",
+                    "draft": "Draft saved. Only you received a notice. Edit and publish to notify students.",
+                    "unpublished": "Saved as unpublished. No student notification sent.",
+                }.get(
+                    result.get("notice"), "Saved. Notification unconfirmed. Check the host API version."
+                )
+                refresh = getattr(self.parent(), "load_inbox_count", None)
+                if refresh:
+                    refresh()
             self.load()
-            self.status.setText("Saved to the portal database.")
+            self.status.setText(message)
 
     def offerings(self):
         options = self.portal.request("teaching_offerings")["items"]
@@ -323,7 +342,11 @@ class LiveWindow(QDialog):
                 "Deadline (ISO date and time with offset)",
                 str(row.get("due_at") or due).replace(" ", "T"),
             )
-        f.flag("published", "Visible to enrolled students", row.get("published", False))
+        f.flag(
+            "published",
+            "Publish to enrolled students and send notifications",
+            row.get("published", False),
+        )
         f.file()
         self.save(f, "update_resource" if editing else "create_resource", **fixed)
 
@@ -331,7 +354,7 @@ class LiveWindow(QDialog):
         row = self.selected()
         f = Form(self, "Submit " + row["title"])
         f.paragraph("answer", "Answer (optional with a file)")
-        f.file()
+        f.file(True)
         values = f.values()
         if values is None:
             return
@@ -440,10 +463,15 @@ class LiveWindow(QDialog):
         except PortalError as exc:
             # The older host rejects partial payloads before executing the write.
             # Never replay an ambiguous timeout or a version conflict.
-            if exc.status != 400 or str(exc) != "The request is missing a field or contains an unknown field.":
+            if (
+                exc.status != 400
+                or str(exc) != "The request is missing a field or contains an unknown field."
+            ):
                 raise
             self.portal.request(
-                "change_schedule", **fields, topic=row["topic"],
+                "change_schedule",
+                **fields,
+                topic=row["topic"],
                 starts_at=row["starts_at"].replace(" ", "T", 1),
                 ends_at=row["ends_at"].replace(" ", "T", 1),
                 cancelled=False,
