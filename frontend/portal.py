@@ -933,7 +933,7 @@ class EnrollmentProfileDialog(AnimatedDialog):
             ("Department", course.department if course else "Not in this snapshot"),
             ("Academic year", year),
             ("Semester", semester),
-            ("Enrolment date", "Not provided by the current API"),
+            ("Enrolment date", str(enrollment.enrolled_on or "Not recorded")),
             ("Status", enrollment.status.title()),
             ("Lessons", f"{enrollment.lessons_completed}/{enrollment.cell(enrollment.total_lessons)}"),
         ]
@@ -2509,7 +2509,25 @@ class DashboardPage(QWidget):
             activity_card.content_layout.addWidget(self.enrollment_activity_list)
             overview.addLayout(charts, 1, 0, 1, 3)
             overview.addWidget(activity_card, 2, 0, 1, 3)
-            layout.addLayout(overview)
+            # G3 enrolment view 1
+            overview_panel = QWidget()
+            overview_panel.setLayout(overview)
+            tools = QHBoxLayout()
+            summary = PortalButton("Show overview", "secondary")
+            summary.setCheckable(True)
+            def show_summary(checked):
+                overview_panel.setVisible(checked)
+                summary.setText("Hide overview" if checked else "Show overview")
+            summary.toggled.connect(show_summary)
+            tools.addWidget(summary)
+            tools.addStretch()
+            fit = PortalButton("Fit columns", "secondary")
+            expand = PortalButton("Expand table", "secondary")
+            tools.addWidget(fit)
+            tools.addWidget(expand)
+            layout.addLayout(tools)
+            layout.addWidget(overview_panel)
+            overview_panel.hide()
         search_bar = QHBoxLayout()
         search = QLineEdit()
         search.setPlaceholderText("Search " + title.lower() + "…")
@@ -2589,8 +2607,50 @@ class DashboardPage(QWidget):
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setStretchLastSection(False)
         if key == "enrollments":
-            table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-            table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+            header = table.horizontalHeader()
+            header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            header.setMinimumSectionSize(70)
+            header.setResizeContentsPrecision(-1)
+            header.setToolTip("Drag a column edge to resize, or double-click the edge to fit.")
+            table.setMinimumHeight(322)
+            table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            table.setWordWrap(False)
+            def fit_columns():
+                table.resizeColumnsToContents()
+                for col, width in enumerate((125, 155, 275, 315, 140, 150, 125, 160, 125)):
+                    if col < table.columnCount():
+                        table.setColumnWidth(col, max(width, table.columnWidth(col) + 12))
+                table.setProperty("g3WidthsReady", table.rowCount() > 0)
+            table.g3_fit_columns = fit_columns
+            fit.clicked.connect(fit_columns)
+            def expand_table():
+                dialog = QDialog(self)
+                dialog.setWindowTitle("Enrolments | Current selection and filters")
+                dialog.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+                dialog.setSizeGripEnabled(True)
+                dialog.setMinimumSize(480, 420)
+                box = QVBoxLayout(dialog)
+                position = layout.indexOf(table)
+                box.addWidget(table, 1)
+                row = QHBoxLayout()
+                auto_fit = PortalButton("Fit columns", "secondary")
+                auto_fit.clicked.connect(fit_columns)
+                row.addWidget(auto_fit)
+                row.addStretch()
+                back = PortalButton("Back to enrolments", "secondary")
+                back.clicked.connect(dialog.accept)
+                row.addWidget(back)
+                box.addLayout(row)
+                area = self.screen().availableGeometry()
+                dialog.resize(min(1550, int(area.width() * .94)), int(area.height() * .85))
+                table.show()
+                try:
+                    dialog.exec()
+                finally:
+                    layout.insertWidget(position, table, 1)
+                    table.show()
+                    dialog.deleteLater()
+            expand.clicked.connect(expand_table)
         elif key == "students":
             table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         elif key == "courses":
@@ -2670,7 +2730,13 @@ class DashboardPage(QWidget):
         out.addWidget(refresh)
         layout.addLayout(out)
         if key == "enrollments":
-            page.setMinimumHeight(740)
+            layout.setStretchFactor(table, 1)
+            for selector in (course_filter, year_filter, semester_filter, status_filter):
+                selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                selector.setMinimumContentsLength(10)
+            course_filter.setMinimumWidth(185)
+            search_bar.setStretchFactor(course_filter, 2)
+            page.setMinimumHeight(0)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setWidget(page)
@@ -2719,7 +2785,10 @@ class DashboardPage(QWidget):
                     table.setItem(i, j, item)
                 if record.id == selected:
                     table.selectRow(i)
-            table.resizeColumnsToContents()
+            if key != "enrollments":
+                table.resizeColumnsToContents()
+            elif not table.property("g3WidthsReady"):
+                table.g3_fit_columns()
             if sortable:
                 table.setSortingEnabled(True)
                 table.sortItems(max(0, sort_column), sort_order)

@@ -496,13 +496,13 @@ class AcademicProgressWindow(QDialog):
             f"Registered credits: {sum(registered) if registered else 'Not supplied'} · "
             f"Earned credits: {sum(earned) if earned else 'Not supplied'} · "
             f"Outstanding credits: {sum(registered) - sum(earned) if registered and earned else 'Not supplied'} · "
-            "GPA/CGPA and official standing: not supplied by the current data contract")
+            "GPA/CGPA: see Credits, semester GPA and CGPA if authorised. Standing is not shown here.")
 
     def _update_alerts(self, records):
         self.alerts.clear()
         if not self.portal.preview:
             self.alerts_note.setText(
-                "Official academic alerts and follow-up recommendations are not supplied by the current API.")
+                "For advising notes, open Recommendations if authorised. This page does not determine official alert status.")
             self.alerts.addItem("No official alert data is available; no thresholds or warnings are inferred.")
             return
         visible_ids = {record["student_id"] for record in records}
@@ -592,7 +592,7 @@ class AcademicProgressWindow(QDialog):
         heading = QLabel("Credit completion")
         heading.setObjectName("panelDescription"); self.chart.addWidget(heading)
         if not credit_totals:
-            label = QLabel("Attempted/registered and earned-credit summaries are not supplied by the current API.")
+            label = QLabel("No credit totals for this selection. Approved credit summaries are available to authorised accounts.")
             label.setObjectName("panelDescription"); self.chart.addWidget(label)
         else:
             for student_id, (registered, earned) in sorted(credit_totals.items()):

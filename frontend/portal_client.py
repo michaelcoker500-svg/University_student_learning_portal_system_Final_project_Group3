@@ -182,6 +182,17 @@ def read_profile(path):
 class Portal:
     preview = False
 
+    @property
+    def token(self):
+        """The current session credential, cleared on logout."""
+        return self.__token
+
+    @token.setter
+    def token(self, value):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError("A session token must be a non-empty string or None.")
+        self.__token = value
+
     def __init__(self, profile=None):
         self.connection_state = "Disconnected"
         self.endpoint = None
