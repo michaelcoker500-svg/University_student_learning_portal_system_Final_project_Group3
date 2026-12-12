@@ -183,6 +183,7 @@ class Portal:
     preview = False
 
     def __init__(self, profile=None):
+        self.connection_state = "Disconnected"
         self.endpoint = None
         self.clear()
         if profile is not None:
@@ -216,6 +217,7 @@ class Portal:
         endpoint = self.endpoint
         if endpoint is None:
             raise PortalError("Choose the portal-team.json file supplied by your backend developer.")
+        self.connection_state = "Connecting"
         conn = HTTPSConnection(endpoint.host, endpoint.port, context=endpoint.context, timeout=7)
         headers = {"Content-Type": "application/json"}
         if self.token:
@@ -229,9 +231,17 @@ class Portal:
             data = json.loads(response.read())
             if not isinstance(data, dict):
                 raise ValueError
+        except TimeoutError:
+            self.connection_state = "Request timeout"
+            raise PortalError("Request timed out. Refresh before retrying.", 504) from None
         except ssl.SSLCertVerificationError:
+            self.connection_state = "Disconnected"
             raise PortalError("The server identity could not be verified. Check the team profile and both computers' clocks.", 503) from None
-        except (OSError, HTTPException, ValueError):
+        except ValueError:
+            self.connection_state = "Server error"
+            raise PortalError("The service returned an invalid response.",502) from None
+        except (OSError, HTTPException):
+            self.connection_state = "Disconnected"
             message = f"Cannot confirm a reply from {endpoint.host}:{endpoint.port}. Check the host and team network."
             if action not in {"health", "login", "logout", "snapshot"}:
                 message += " Refresh and check the record before repeating the change."
@@ -239,12 +249,19 @@ class Portal:
         finally:
             conn.close()
         if response.status != 200:
+            self.connection_state = {401:"Authentication expired" if action!="login" else "Access denied",403:"Access denied"}.get(response.status,"Server error" if response.status>=500 else "Connected")
+            if response.status >= 500:
+                raise PortalError("Service unavailable. Refresh before retrying.",response.status)
             raise PortalError(data.get("error", "The request failed."), response.status)
+        self.connection_state = "Connected"
         return data
 
     def login(self, username, password):
         self.clear()
-        self.token = self.request("login", username=username, password=password)["token"]
+        token = self.request("login", username=username, password=password).get("token")
+        if not isinstance(token,str) or not token:
+            raise PortalError("Sign-in could not be confirmed.",502)
+        self.token = token
         try:
             self.refresh()
         except PortalError:

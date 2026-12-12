@@ -1642,11 +1642,13 @@ class DashboardPage(QWidget):
         timetable_action.triggered.connect(lambda checked=False: self.open_timetable())
         finance_action.triggered.connect(lambda checked=False: self.open_finance())
         user_management_action.triggered.connect(lambda checked=False: self.open_user_management())
-        user_management_action.setVisible(bool(set(self.user.get("roles", [])) & {"Administrator", "Super Administrator"}))
+        user_management_action.setVisible("list_accounts" in self.portal.actions if not self.portal.preview else bool(set(self.user.get("roles", [])) & {"Administrator", "Super Administrator"}))
         lecturer_action.setVisible(self.user["staff"] and "list_lecturers" in self.portal.actions)
         gradebook_action.setVisible("gradebook" in self.portal.actions)
         academic_progress_action.setVisible(self.lecturer or "Student" in self.user.get("roles", []) or self.user["staff"])
         reports_action.setVisible(self.lecturer or self.user["staff"] or "Student" in self.user.get("roles", []))
+        from .academic_services import menu
+        menu(self, services)
         self.services_button.setMenu(services)
         bar.addWidget(self.services_button)
         bar.addStretch()
@@ -1654,6 +1656,9 @@ class DashboardPage(QWidget):
         self.global_search.setMaximumWidth(230)
         self.global_search.setPlaceholderText("Search loaded records · Ctrl+K")
         self.global_search.setAccessibleName("Search loaded student, course and enrolment records")
+        if not self.portal.preview and "search_portal" in self.portal.actions:
+            self.global_search.setPlaceholderText("Search portal · Ctrl+K")
+            self.global_search.setToolTip("Search loaded records first, then classes, learning resources and notifications.")
         self.global_search.returnPressed.connect(self.search_records)
         self.search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
         self.search_shortcut.activated.connect(self.global_search.setFocus)
@@ -2914,6 +2919,10 @@ class DashboardPage(QWidget):
                     table.setFocus()
                     self.sync_label.setText("Showing a match in loaded records")
                     return
+        if not self.portal.preview and "search_portal" in self.portal.actions:
+            from .academic_services import launch
+            launch(self, "search_portal", query=query)
+            return
         self.sync_label.setText("No matches in the records currently loaded")
 
     def open_report(self):
@@ -3384,12 +3393,12 @@ class DashboardPage(QWidget):
         return True
 
     def handle_error(self, error):
-        if error.status in (401, 403):
+        if error.status == 401:
             self.stop_sync()
         if error.status == 503 and not self.portal.preview:
             self.sync_label.setText("Connection interrupted · showing last update")
         QMessageBox.warning(self, "Portal", str(error))
-        if error.status in (401, 403):
+        if error.status == 401:
             self.logout_requested.emit()
 
     def should_hold_empty_snapshot(self, data):

@@ -63,7 +63,8 @@ def capabilities(w):
             "Lecturer" in w.roles and "grades.assigned" in w.permissions
         ):
             a.update(["link_assignment", "save_submission_grade"])
-    return a
+    if "submission_history" in a:a.add("previous_file")
+    return a | records24.actions(w)
 
 
 def interval(start, end):
@@ -110,6 +111,9 @@ OPTIONS = """SELECT o.offering_id,k.course_code,k.course_title,o.semester_id,r.c
  r.capacity-(SELECT count(*) FROM uslp.enrollments e WHERE e.offering_id=o.offering_id AND e.status='enrolled') AS seats
  FROM uslp.registration_windows r JOIN uslp.course_offerings o USING(offering_id) JOIN uslp.courses k USING(course_id)
  WHERE o.enrollment_open AND k.is_active AND clock_timestamp()>=r.opens_at AND clock_timestamp()<r.closes_at
+ AND NOT EXISTS(SELECT 1 FROM uslp.prerequisites p WHERE p.course_id=o.course_id AND NOT EXISTS(
+ SELECT 1 FROM uslp.enrollments e JOIN uslp.course_offerings v USING(offering_id) JOIN uslp.final_results r2 USING(enrollment_id)
+ WHERE e.student_id=:s AND v.course_id=p.required_course AND r2.passed AND r2.state='approved'))
  AND NOT EXISTS(SELECT 1 FROM uslp.enrollments e WHERE e.offering_id=o.offering_id AND e.student_id=:s)"""
 
 
@@ -239,7 +243,7 @@ def schedule_exam(c, w, semester_id, offering_id, title, starts_at, ends_at, ven
 
 
 def publish_calendar_event(c, w, id, version):
-    c.execute(text("SELECT pg_advisory_xact_lock(hashtext('uslp.publish_exam'))"))
+    c.execute(text("SELECT pg_advisory_xact_lock(hashtext('uslp.schedule'))"))
     r = one(
         c,
         "SELECT * FROM uslp.calendar_entries WHERE id=:i AND version=:v AND NOT cancelled AND NOT published FOR UPDATE",
@@ -501,7 +505,7 @@ def configure_assignment(c, w, assignment_id, version, allow_resubmit, allow_lat
     return one(
         c,
         """UPDATE uslp.teaching_resources r SET version=version+1,allow_resubmit=:retry,allow_late=:late,closed=:closed
-    FROM uslp.course_offerings o WHERE o.offering_id=r.offering_id AND r.kind='assignment' AND r.id=:i AND r.version=:v AND """
+    FROM uslp.course_offerings o WHERE o.offering_id=r.offering_id AND r.kind='assignment' AND r.id=:i AND NOT r.archived AND r.version=:v AND """
         + MANAGE
         + " RETURNING r.id,r.version",
         **scope(w),
@@ -569,7 +573,7 @@ def link_assignment(c, w, assignment_id, version, max_marks, assessment_id=None)
     r = one(
         c,
         """SELECT r.* FROM uslp.teaching_resources r JOIN uslp.course_offerings o USING(offering_id)
-    WHERE r.id=:i AND r.kind='assignment' AND r.version=:v AND r.assessment_id IS NULL AND """
+    WHERE r.id=:i AND r.kind='assignment' AND NOT r.archived AND r.version=:v AND r.assessment_id IS NULL AND """
         + MANAGE
         + " FOR UPDATE OF r",
         i=positive(assignment_id),
@@ -661,3 +665,7 @@ OPERATIONS.update(
     {f.__name__: f for f in (transfers.preview_import, transfers.confirm_import, transfers.export_csv)}
 )
 WRITES.update(["confirm_import", "export_csv"])
+
+from . import records24
+OPERATIONS.update({f.__name__:f for f in records24.READS+records24.WRITES})
+WRITES.update(f.__name__ for f in records24.WRITES)

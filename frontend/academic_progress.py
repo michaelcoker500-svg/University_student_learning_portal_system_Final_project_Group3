@@ -87,6 +87,7 @@ class AcademicProgressWindow(QDialog):
         self.portal = portal
         self.user = portal.user
         self.is_student = "Student" in self.user.get("roles", []) and not self.user.get("staff")
+        self.show_awards = not portal.preview and "transcript" in portal.actions
         self.load_error = None
         self.setWindowTitle("Academic Progress")
         area = (parent or self).screen().availableGeometry()
@@ -118,7 +119,7 @@ class AcademicProgressWindow(QDialog):
                            if item.code == enrollment.course_code), None)
             semester, separator, academic_year = str(enrollment.term or "").partition(" / ")
             rows.append({
-                "student_id": student.number, "name": student.name,
+                "enrollment_id": getattr(enrollment, "id", None), "student_id": student.number, "name": student.name,
                 "programme": student.programme or "Not available",
                 "department": student.department or "Not supplied",
                 "admission_year": str(student.admitted_on or "Not available")[:4],
@@ -129,7 +130,7 @@ class AcademicProgressWindow(QDialog):
                 "registered_credits": course.credits if course is not None else None,
                 "earned_credits": None,
                 "result": "Awaiting marks" if "gradebook" in self.portal.actions else "Marks unavailable",
-                "official_grade": "Not supplied by current API",
+                "official_grade": "Pending" if self.show_awards else "Not supplied by current API",
                 "status": enrollment.status.title() if enrollment.status else "Not available",
                 "alert": "",
             })
@@ -178,8 +179,17 @@ class AcademicProgressWindow(QDialog):
         root.addWidget(self.mode)
         note = QLabel(
             "Published assessment marks and enrolment records are shown where supplied. "
-            "GPA/CGPA, official grades, academic standing and alert thresholds are not "
-            "provided by the current frontend data contract.")
+            "Open approved results for earned credits and grades. GPA/CGPA uses only approved, included results."
+            if not self.portal.preview and "transcript" in self.portal.actions else
+            "This view shows assessment marks. GPA/CGPA requires approved results and grade points.")
+        if not self.portal.preview:
+            from .academic_services import launch
+            for action, caption in (("transcript","Approved results"),("credit_summary","Credits and GPA")):
+                if action in self.portal.actions:
+                    button=QPushButton(caption)
+                    button.setAutoDefault(False)
+                    button.clicked.connect(lambda checked=False, op=action: launch(self,op))
+                    header.addWidget(button)
         note.setObjectName("panelDescription")
         note.setWordWrap(True)
         root.addWidget(note)
@@ -205,7 +215,7 @@ class AcademicProgressWindow(QDialog):
             value = QLabel("—"); value.setObjectName("cardValue")
             caption = QLabel(title); caption.setObjectName("cardTitle")
             box.addWidget(caption); box.addWidget(value)
-            if not self.portal.preview and key in ("targets","attention","earned"):
+            if not self.portal.preview and (key in ("targets","attention") or (key=="earned" and not self.show_awards)):
                 card.setParent(self)
                 card.hide()
             else:
@@ -244,7 +254,7 @@ class AcademicProgressWindow(QDialog):
         self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.table.setWordWrap(False)
         self.search.setMinimumWidth(145)
-        if not self.portal.preview:
+        if not self.portal.preview and not self.show_awards:
             self.table.setColumnHidden(8, True)
             self.table.setColumnHidden(10, True)
         root.addWidget(QLabel("Click a column heading to show its full contents."))
@@ -342,6 +352,13 @@ class AcademicProgressWindow(QDialog):
             self.gradebook_status.setText(f"Published marks could not be loaded: {result}")
             return
         self.rows = [dict(r, result="No published mark") for r in self._enrolments]
+        if self.show_awards:
+            approved = {x["enrollment_id"]:x for x in result.get("approved",[]) if isinstance(x,dict) and x.get("enrollment_id")}
+            for r in self.rows:
+                final=approved.get(r.get("enrollment_id"))
+                if final:
+                    r.update(official_grade=final.get("grade"),earned_credits=final.get("earned"))
+                    if final.get("grade")=="S":r["result"]="Approved pass"
         matches = {(str(r["student_id"]), r["course_code"], r["semester"], r["academic_year"]): r for r in self.rows}
         students = {s.number: s for s in self.portal.students.values()}
         own_ids = {row["student_id"] for row in self.rows}
@@ -418,11 +435,11 @@ class AcademicProgressWindow(QDialog):
         registered = [r.get("registered_credits") for r in filtered if isinstance(r.get("registered_credits"), (int, float))]
         earned = [r.get("earned_credits") for r in filtered if isinstance(r.get("earned_credits"), (int, float))]
         self.metric_labels["registered"].setText(str(sum(registered)) if registered else "Not supplied")
-        self.metric_labels["earned"].setText(str(sum(earned)) if earned else "Not supplied")
+        self.metric_labels["earned"].setText(str(sum(earned)) if earned else ("Pending" if self.show_awards else "Not supplied"))
         self.metric_labels["results"].setText(str(results))
         incomplete = sum(
             "Published assessment:" not in record["result"]
-            and "Preview mark:" not in record["result"]
+            and "Preview mark:" not in record["result"] and record["result"]!="Approved pass"
             for record in filtered)
         self.metric_labels["incomplete"].setText(str(incomplete))
         self.metric_labels["attention"].setText(
@@ -436,7 +453,7 @@ class AcademicProgressWindow(QDialog):
                 value = record.get(key)
                 if key in ("registered_credits", "earned_credits"):
                     if value is None:
-                        value = "Not supplied by current API"
+                        value = "—" if self.show_awards else "Not supplied by current API"
                     elif self.portal.preview:
                         value = f"{value} · preview"
                 item = QTableWidgetItem(str(value if value not in (None, "") else "Not supplied"))

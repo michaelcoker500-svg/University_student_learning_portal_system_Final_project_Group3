@@ -10,6 +10,14 @@ def main():
         c.execute("SET TRANSACTION READ ONLY")
         print("Checking", c.info.dbname)
         for table in (
+            "drop_requests",
+            "assessment_weights",
+            "final_results",
+            "prerequisites",
+            "exam_clearance",
+            "payment_allocations",
+            "installments",
+            "teaching_reviews",
             "registration_windows",
             "registration_requests",
             "calendar_entries",
@@ -38,16 +46,16 @@ def main():
         c.execute("SELECT login_epoch FROM uslp.users LIMIT 0")
         c.execute("SELECT phone_required FROM uslp.qr_windows LIMIT 0")
         c.execute(
-            "SELECT assessment_id,max_marks,closed,allow_late,allow_resubmit FROM uslp.teaching_resources LIMIT 0"
+            "SELECT archived,assessment_id,max_marks,closed,allow_late,allow_resubmit FROM uslp.teaching_resources LIMIT 0"
         )
         print(
             "Student directory records:",
             c.execute("SELECT count(*) FROM uslp.v_student_directory").fetchone()[0],
         )
         print(
-            "Release 23 database checks passed.",
+            "Release 24 database checks passed.",
             len(OPERATIONS) + 1,
-            "new authenticated actions in local code. Start or restart the host.",
+            "academic and account actions in local code. Start or restart the host.",
         )
 
 

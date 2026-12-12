@@ -21,7 +21,24 @@ def apply(conn, runtime):
     conn.execute(
         (Path(__file__).parent / "database/23_academic_operations.sql").read_text(encoding="utf8")
     )
+    conn.execute((Path(__file__).parent / "database/24_records.sql").read_text(encoding="utf8"))
+    for tab in (
+        "drop_requests",
+        "final_results",
+        "prerequisites",
+        "exam_clearance",
+        "payment_allocations",
+        "installments",
+        "teaching_reviews",
+    ):
+        conn.execute(sql.SQL("GRANT SELECT,INSERT ON uslp.{} TO {}").format(sql.Identifier(tab), role))
+        conn.execute(
+            sql.SQL("GRANT USAGE ON SEQUENCE uslp.{} TO {}").format(sql.Identifier(tab + "_id_seq"), role)
+        )
     for grant in (
+        "SELECT,INSERT,UPDATE,DELETE ON uslp.assessment_weights",
+        "UPDATE ON uslp.drop_requests,uslp.final_results,uslp.exam_clearance,uslp.teaching_reviews",
+        "DELETE ON uslp.prerequisites",
         "SELECT(login_epoch) ON uslp.users",
         "SELECT,INSERT,DELETE ON uslp.import_previews",
         "SELECT,INSERT ON uslp.advising_notes,uslp.surveys,uslp.survey_participation,uslp.survey_responses",

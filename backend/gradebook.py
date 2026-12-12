@@ -40,10 +40,19 @@ def gradebook(conn, who):
         WHERE a.published AND g.published AND ({TEACHER_SCOPE} OR (:own AND EXISTS
         (SELECT 1 FROM uslp.student_accounts sa WHERE sa.student_id=e.student_id AND sa.user_id=:uid)))
         ORDER BY a.due_on DESC,a.assessment_id DESC,d.student_number""", **access)
-    return dict(offerings=offerings, assessments=assessments, results=results)
+    from .records24 import TRANSCRIPT
+    approved = rows(conn, "SELECT enrollment_id,grade,earned,percentage FROM (" + TRANSCRIPT + ") q", **access) if access["institution"] or access["own"] else []
+    return dict(offerings=offerings, assessments=assessments, results=results, approved=approved)
 
 
 def create_assessment(conn, who, offering_id, title, due_on):
+    from .records24 import locked
+    locked(conn)
+    if conn.scalar(text("""SELECT EXISTS(SELECT 1 FROM uslp.final_results f
+        JOIN uslp.enrollments e USING(enrollment_id) JOIN uslp.course_offerings o USING(offering_id)
+        WHERE o.offering_id=:oid AND f.state<>'rejected' AND """ + TEACHER_SCOPE + ")"),
+        dict(oid=positive(offering_id), **scope(who))):
+        raise PortalError("This offering already has proposed or approved results.",409)
     try:
         due = date.fromisoformat(due_on)
     except (ValueError, TypeError):

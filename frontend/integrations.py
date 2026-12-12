@@ -315,7 +315,12 @@ class AttendanceDialog(ApiDialog):
         correction = QPushButton("Correct selected mark")
         correction.setEnabled("correct_attendance" in self.portal.actions)
         correction.clicked.connect(self.correct_mark)
-        actions.addWidget(history); actions.addStretch(); actions.addWidget(correction); lay.addLayout(actions)
+        actions.addWidget(history)
+        if "attendance_changes" in self.portal.actions and not self.portal.preview:
+            changes = QPushButton("Mark change history")
+            changes.clicked.connect(self.mark_changes)
+            actions.addWidget(changes)
+        actions.addStretch(); actions.addWidget(correction); lay.addLayout(actions)
         self.tabs.addTab(page, "Register")
 
     def build_reports(self):
@@ -404,6 +409,14 @@ class AttendanceDialog(ApiDialog):
         for r, item in enumerate(self.register_rows):
             for c, key in enumerate(keys): _cell(self.register, r, c, item.get(key))
         if not self.register_rows: self.status.setText("No attendance marks match these filters.")
+
+    def mark_changes(self):
+        from .academic_services import launch
+        row = self.register.currentRow()
+        if row < 0 or row >= len(self.register_rows):
+            self.status.setText("Choose an attendance record first.")
+            return
+        launch(self, "attendance_changes", self.register_rows[row])
 
     def correct_mark(self):
         row = self.register.currentRow()

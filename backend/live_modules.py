@@ -79,7 +79,8 @@ MANAGE = f"(:manage OR (:teach AND {ASSIGNED}))"
 TEAM = f"(:staff OR (:lecturer AND {ASSIGNED}))"
 ENROLLED = """EXISTS(SELECT 1 FROM uslp.enrollments e JOIN uslp.student_accounts a USING(student_id)
     WHERE e.offering_id=o.offering_id AND a.user_id=:uid AND e.status='enrolled')"""
-VISIBLE = f"(({TEAM} AND r.published) OR {MANAGE} OR (:student AND r.published AND {ENROLLED}))"
+READ_ENROLLED = ENROLLED.replace("e.status='enrolled'", "e.status IN ('enrolled','completed')")
+VISIBLE = f"(NOT r.archived AND (({TEAM} AND r.published) OR {MANAGE} OR (:student AND r.published AND {READ_ENROLLED})))"
 SUB_VISIBLE = f"({MANAGE} OR (:student AND EXISTS(SELECT 1 FROM uslp.student_accounts a WHERE a.student_id=e.student_id AND a.user_id=:uid)))"
 RESOURCE_FROM = """ FROM uslp.teaching_resources r JOIN uslp.course_offerings o USING(offering_id)
     JOIN uslp.courses c USING(course_id) """
@@ -226,7 +227,7 @@ def update_resource(
         conn,
         """UPDATE uslp.teaching_resources r SET title=:title,instructions=:instructions,
         published=:published,due_at=:due,version=version+1 FROM uslp.course_offerings o
-        WHERE r.offering_id=o.offering_id AND r.id=:id AND r.version=:version AND r.kind=:kind AND (r.assessment_id IS NULL OR (r.title=:title AND r.due_at=:due)) AND """
+        WHERE r.offering_id=o.offering_id AND r.id=:id AND r.version=:version AND NOT r.archived AND r.kind=:kind AND (r.assessment_id IS NULL OR (r.title=:title AND r.due_at=:due)) AND """
         + MANAGE
         + " RETURNING r.id,r.version",
         **scope(who),
@@ -424,6 +425,8 @@ def record_fee(conn, who, student_id, semester_id, kind, amount, currency, refer
 
 
 def reverse_fee(conn, who, id, reference, reason):
+    from .records24 import locked
+    locked(conn)
     return one(
         conn,
         """INSERT INTO uslp.fee_entries(student_id,semester_id,kind,amount,currency,reference,description,entered_by,reverses_id)

@@ -105,6 +105,7 @@ class Form(QDialog):
         self.layout.addRow(field)
 
     def file(self, submission=False):
+        self.submission_file = submission
         field = QPushButton(
             "Choose PDF or DOCX (up to 5 MiB)" if submission else "Choose PDF (up to 5 MiB)"
         )
@@ -134,6 +135,9 @@ class Form(QDialog):
             return None
         result = {k: get() for k, get in self.fields.items()}
         if self.file_path:
+            allowed = {".pdf",".docx"} if getattr(self, "submission_file",False) else {".pdf"}
+            if self.file_path.suffix.lower() not in allowed:
+                raise ValueError("Choose " + " or ".join(sorted(allowed)))
             if not 0 < self.file_path.stat().st_size <= 5 * 1024 * 1024:
                 raise ValueError("Select a file between 1 byte and 5 MiB.")
             result["file"] = {
@@ -201,6 +205,8 @@ class LiveWindow(QDialog):
             self.button("Schedule class", lambda: self.schedule(False), "schedule_class")
             self.button("Change room", self.change_room, "change_schedule")
             self.button("Edit / cancel class", lambda: self.schedule(True), "change_schedule")
+        from .academic_services import contextual
+        contextual(self)
         self._generation = 0
         self._pending = None
         self.run(self.load)
@@ -266,9 +272,11 @@ class LiveWindow(QDialog):
     def load(self):
         self._generation += 1
         fields = dict(kind=self.kind) if self.action == "list_resources" else {}
-        # Clear previous selection before a failed refresh can leave stale records actionable.
-        self.records = []
-        self.table.setRowCount(0)
+        # Retain visible data on failure, but invalidate stale selections.
+        self.table.clearSelection()
+        self.table.setCurrentCell(-1,-1)
+        self.records = getattr(self, "records", [])
+        self.stale = True
         self.previous.setEnabled(self.offset > 0)
         self.next.setEnabled(False)
         if self.action not in self.portal.actions:
@@ -277,9 +285,12 @@ class LiveWindow(QDialog):
             )
             return
         page = self.portal.request(self.action, offset=self.offset, limit=100, **fields)
+        if not isinstance(page.get("items"),list) or not all(isinstance(r,dict) for r in page["items"]):
+            raise ValueError("Incomplete response. Refresh before continuing.")
         self.render_page(page)
 
     def render_page(self, page):
+        self.stale=False
         self.table.clearSelection()
         self.table.setCurrentCell(-1, -1)
         self.records = page["items"]
@@ -297,6 +308,7 @@ class LiveWindow(QDialog):
         )
 
     def selected(self):
+        if getattr(self,"stale",False):raise ValueError("Refresh before selecting records.")
         i = self.table.currentRow()
         if i < 0 or i >= len(self.records):
             raise ValueError("Select a row first.")
@@ -380,7 +392,13 @@ class LiveWindow(QDialog):
         dest, _ = QFileDialog.getSaveFileName(self, "Save attachment", Path(row["filename"]).name)
         if dest:
             file = self.portal.request("download_coursework", kind=self.kind, id=row["id"])
-            Path(dest).write_bytes(base64.b64decode(file["base64"], validate=True))
+            from .academic_services import save_bytes
+            if not isinstance(file.get("base64"),str) or file.get("filename")!=row["filename"]:
+                raise ValueError("File changed or unavailable. Refresh the list.")
+            payload = base64.b64decode(file["base64"], validate=True)
+            if not 0 < len(payload) <= 5*1024*1024:
+                raise ValueError("Invalid file size.")
+            save_bytes(dest,payload)
             self.status.setText("File saved.")
 
     def fee(self):

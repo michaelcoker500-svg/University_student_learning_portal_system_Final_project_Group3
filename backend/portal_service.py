@@ -256,6 +256,11 @@ class PortalService:
             if operation == "snapshot":
                 result = attendance.advertise(snapshot(conn, who), who)
                 result["actions"].extend(sorted(academic_ops.capabilities(who) | {"change_password"}))
+                if "semesters" not in result["lookups"]:
+                    result["lookups"]["semesters"]=[dict(row) for row in conn.execute(text("""
+                    SELECT semester_id AS id,concat(semester_name,' / ',session_name) AS name
+                    FROM uslp.semesters JOIN uslp.academic_sessions USING(academic_session_id)
+                    ORDER BY semesters.starts_on DESC""")).mappings()]
                 if conn.scalar(text("SELECT to_regclass('uslp.teaching_resources') IS NOT NULL")):
                     result["actions"].extend(sorted(live_modules.capabilities(who)))
                     result["lookups"]["class_rooms"] = dashboard_events.rooms(conn, who)
