@@ -128,11 +128,23 @@ class Form(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        buttons.accepted.connect(self.accept)
+        def submit():
+            try:
+                self.saved_fields = self.collect_fields()
+            except (OSError, ValueError) as error:
+                QMessageBox.warning(self, "Attachment", str(error) if isinstance(error, ValueError)
+                                    else "The selected file could not be read. Choose it again.")
+                return
+            self.accept()
+
+        buttons.accepted.connect(submit)
         buttons.rejected.connect(self.reject)
         self.layout.addRow(buttons)
         if not self.exec():
             return None
+        return self.saved_fields if hasattr(self, "saved_fields") else self.collect_fields()
+
+    def collect_fields(self):
         result = {k: get() for k, get in self.fields.items()}
         if self.file_path:
             allowed = {".pdf",".docx"} if getattr(self, "submission_file",False) else {".pdf"}

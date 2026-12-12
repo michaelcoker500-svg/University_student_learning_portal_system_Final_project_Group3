@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QApplication, QDialog
-from frontend.portal import StudentPortalApp, application_stylesheet
+from PyQt6.QtCore import QSettings, QTimer
+from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QListWidget
+from frontend.portal import DashboardPage, RecordForm, StudentPortalApp, application_stylesheet
+from frontend.academic_services import ServiceWindow
 from frontend.preview import PreviewPortal
 
 
@@ -16,6 +17,79 @@ class DesktopAcceptance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def dashboard(self, role="Administrator"):
+        portal = PreviewPortal()
+        portal.login("", "")
+        portal.user.update(roles=[role], staff=role in {"Super Administrator", "Administrator", "Registrar"})
+        page = DashboardPage(portal)
+        self.addCleanup(page.close)
+        return page
+
+    def test_role_navigation_and_supported_window_sizes(self):
+        for role, directory in (("Super Administrator", "Students"), ("Administrator", "Students"),
+                                ("Registrar", "Students"), ("Lecturer", "My students"), ("Student", "My profile")):
+            with self.subTest(role=role):
+                page = self.dashboard(role)
+                self.assertEqual(page.names[1], directory)
+                page.show()
+                for width, height in ((1366, 768), (1600, 900), (1920, 1080)):
+                    page.resize(width, height)
+                    page.show_page(1)
+                    self.app.processEvents()
+                    self.assertEqual(page.heading.text(), directory)
+                    self.assertLess(page.sidebar.geometry().right(), page.pages.mapTo(page, page.pages.rect().topLeft()).x())
+                page.close()
+
+    def test_directory_search_opens_matching_course(self):
+        page = self.dashboard()
+        page.global_search.setText("demo101")
+        def open_result():
+            dialog = self.app.activeModalWidget()
+            items = dialog.findChild(QListWidget)
+            items.setCurrentRow(0)
+            dialog.accept()
+        QTimer.singleShot(0, open_result)
+        page.search_records()
+        self.assertEqual(page.pages.currentIndex(), 2)
+        self.assertEqual(page.selected("courses").code, "DEMO101")
+
+    def test_validation_preserves_typed_fields_and_normalises_only_on_save(self):
+        form = RecordForm(None, "Course details")
+        form.line("code", "Code", "math101")
+        form.line("title", "Course name")
+        def correct():
+            button = form.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+            button.click()
+            form.inputs["title"].setText("Algebra")
+            button.click()
+        QTimer.singleShot(0, correct)
+        with patch("frontend.portal.QMessageBox.warning") as warning:
+            result = form.values(lambda fields: DashboardPage.validate_fields("add_course", fields))
+        warning.assert_called_once()
+        self.assertEqual(result, {"code": "MATH101", "title": "Algebra"})
+
+    def test_search_module_checks_current_capability(self):
+        page = self.dashboard()
+        dialog = ServiceWindow(page, "search_portal", {}, "lecture")
+        dialog.render([{"kind": "assignment", "id": 1, "title": "Lecture"}])
+        dialog.table.selectRow(0)
+        with patch.object(page, "open_assignments") as open_module:
+            with self.assertRaises(ValueError):
+                dialog.open_search_module()
+            page.portal.actions.add("list_resources")
+            dialog.open_search_module()
+            open_module.assert_called_once()
+
+    def test_retired_dashboard_discards_late_results(self):
+        page = self.dashboard()
+        page.stop_sync()
+        page.portal.logout()
+        page.portal.login("", "")
+        page.inbox_count_loaded({"unread": 5, "items": []})
+        page.recent_activity_loaded({"entries": [{"actor_name": "old account"}]})
+        self.assertFalse(hasattr(page, "live_inbox"))
+        self.assertEqual(page.recent_audit_entries, [])
 
     def test_theme_preserves_selection_session_and_preferences(self):
         old_style = self.app.styleSheet()

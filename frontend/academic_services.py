@@ -530,6 +530,9 @@ class ServiceWindow(QDialog):
         self.retry = add("Refresh" if op in READS else "Open form", self.start)
         self.prev = add("Previous", lambda: self.page(self.offset - 50))
         self.next = add("Next", lambda: self.page(self.offset + 50))
+        if op == "search_portal":
+            add("Open module", self.open_search_module)
+            self.table.itemActivated.connect(lambda *_: self.safe(self.open_search_module))
         for b in (self.prev, self.next):
             b.setVisible(op in PAGED)
             b.setEnabled(False)
@@ -549,6 +552,28 @@ class ServiceWindow(QDialog):
             add("Save page as PDF", self.export_page)
         add("Close", self.reject)
         QTimer.singleShot(0, lambda: self.safe(self.start) if self.isVisible() else None)
+
+    def open_search_module(self):
+        row = self.table.currentRow()
+        if not 0 <= row < len(self.records):
+            raise ValueError("Select a search result first.")
+        destinations = {
+            "class": ("list_timetable", "open_timetable"),
+            "material": ("list_resources", "open_learning_materials"),
+            "assignment": ("list_resources", "open_assignments"),
+            # The authenticated inbox read is scoped by recipient and is not
+            # listed as a separate snapshot capability by the Release 24 host.
+            "notification": (None, "open_notifications"),
+        }
+        target = destinations.get(self.records[row].get("kind"))
+        if target is None or (target[0] and target[0] not in self.portal.actions):
+            raise ValueError("This module is unavailable to your account.")
+        owner = self.parent()
+        while owner is not None and not hasattr(owner, target[1]):
+            owner = owner.parent()
+        if owner is None:
+            raise ValueError("Open this module from the dashboard.")
+        getattr(owner, target[1])()
 
     def export_page(self):
         if not self.records:

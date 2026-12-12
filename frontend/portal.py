@@ -758,11 +758,22 @@ class RecordForm(AnimatedDialog):
         self.layout.addRow(caption, field)
         self.inputs[key] = field
 
-    def values(self):
+    def values(self, validate=None):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
-        buttons.accepted.connect(self.accept)
+        def save():
+            values = self.field_values()
+            try:
+                if validate:
+                    validate(values)
+            except ValueError as error:
+                QMessageBox.warning(self, self.windowTitle(), str(error))
+                return
+            self.saved_values = values
+            self.accept()
+
+        buttons.accepted.connect(save)
         buttons.rejected.connect(self.reject)
         required_choice = getattr(self, "required_choice", None)
         if required_choice is not None:
@@ -774,6 +785,9 @@ class RecordForm(AnimatedDialog):
         self.layout.addRow(buttons)
         if self.exec() != QDialog.DialogCode.Accepted:
             return None
+        return self.saved_values
+
+    def field_values(self):
         result = {}
         for name, field in self.inputs.items():
             if isinstance(field, QComboBox):
@@ -838,6 +852,10 @@ class StudentProfileDialog(AnimatedDialog):
                 lambda item: parent.open_enrollment_details(item.data(Qt.ItemDataRole.UserRole), self)
             )
         layout.addWidget(enrolment_list)
+        if student.status == "active" and "add_enrollment" in parent.portal.actions:
+            create = PortalButton("Create enrolment for this student", "secondary")
+            create.clicked.connect(self.accept)
+            layout.addWidget(create)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
@@ -1253,6 +1271,12 @@ class InboxCountTask(QRunnable):
             unread = result.get("unread") if isinstance(result, dict) else None
             if type(unread) is not int or unread < 0:
                 raise PortalError("The server returned an invalid unread count.", 502)
+            items = result.get("items")
+            if not isinstance(items, list) or any(
+                not isinstance(item, dict) or not {"read_at", "title", "message"} <= item.keys()
+                for item in items
+            ):
+                raise PortalError("The server returned an invalid inbox list.", 502)
         except PortalError as error:
             result = error
         self.signals.finished.emit(result)
@@ -1495,6 +1519,7 @@ class DashboardPage(QWidget):
         self.recent_audit_entries = []
         self.activity_task = None
         self.activity_needs_refresh = False
+        self.sync_stopped = False
         self.activity_error = None
         self.menu_buttons = []
         staff = self.user["staff"]
@@ -1617,7 +1642,7 @@ class DashboardPage(QWidget):
         self.heading.setObjectName("pageHeading")
         bar.addWidget(self.heading)
         # Notification bell in the top bar
-        self.notification_button = PortalButton("🔔 0", "secondary")
+        self.notification_button = PortalButton("🔔 0" if self.portal.preview else "🔔", "secondary")
         self.notification_button.setObjectName("notificationButton")
         self.notification_button.setAccessibleName("View notifications")
         self.notification_button.setToolTip("Click to view notifications")
@@ -2802,7 +2827,7 @@ class DashboardPage(QWidget):
             self.notification_button.setToolTip(f"{count} unread notification(s)")
 
     def load_inbox_count(self):
-        if self.portal.preview or self.inbox_task is not None:
+        if self.sync_stopped or self.portal.preview or self.inbox_task is not None:
             return
         task = InboxCountTask(self.portal)
         self.inbox_task = task
@@ -2812,9 +2837,12 @@ class DashboardPage(QWidget):
     @pyqtSlot(object)
     def inbox_count_loaded(self, outcome):
         self.inbox_task = None
+        if self.sync_stopped:
+            return
         if isinstance(outcome, PortalError):
             self.notification_button.setText("🔔")
             self.notification_button.setToolTip("Unread count unavailable · open notifications for details.")
+            self.notice_summary.setText("Inbox unavailable. Open notifications to retry.")
             return
         self.live_inbox = outcome
         self.display_inbox()
@@ -2993,6 +3021,8 @@ class DashboardPage(QWidget):
         self.load_recent_activity()
 
     def load_recent_activity(self):
+        if self.sync_stopped:
+            return
         if self.portal.preview or not self.user["staff"]:
             self.render_recent_activity()
             return
@@ -3007,6 +3037,8 @@ class DashboardPage(QWidget):
     @pyqtSlot(object)
     def recent_activity_loaded(self, result):
         self.activity_task = None
+        if self.sync_stopped:
+            return
         if isinstance(result, PortalError):
             self.activity_error = str(result)
             self.recent_audit_entries = []
@@ -3218,7 +3250,22 @@ class DashboardPage(QWidget):
             return
         terms = sorted({enrollment.term for enrollment in self.portal.enrollments.values()
                         if enrollment.course_code == course.code})
-        CourseProfileDialog(self, course, terms).exec()
+        dialog = CourseProfileDialog(self, course, terms)
+        if course.code in {e.course_code for e in self.portal.enrollments.values()}:
+            roster = PortalButton("View course enrolments", "secondary")
+            dialog.layout().insertWidget(dialog.layout().count() - 1, roster)
+            roster.clicked.connect(dialog.accept)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.show_page(3)
+            self.searches["enrollments"].clear()
+            for filters in (self.status_filters, self.semester_filters, self.year_filters):
+                if "enrollments" in filters:
+                    filters["enrollments"].setCurrentIndex(0)
+            selector = self.course_filters.get("enrollments")
+            if selector and selector.findData(course.code.casefold()) >= 0:
+                selector.setCurrentIndex(selector.findData(course.code.casefold()))
+            else:
+                self.searches["enrollments"].setText(course.code)
 
     def view_selected_enrollment(self):
         try:
@@ -3245,7 +3292,9 @@ class DashboardPage(QWidget):
         except PortalError as error:
             self.handle_error(error)
             return
-        StudentProfileDialog(self, student, list(self.portal.enrollments.values())).exec()
+        dialog = StudentProfileDialog(self, student, list(self.portal.enrollments.values()))
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.perform("add_enrollment", student_id=student.id)
 
     def open_audit_log(self):
         if self.user["staff"]:
@@ -3333,6 +3382,7 @@ class DashboardPage(QWidget):
             self.refresh_async()
 
     def stop_sync(self):
+        self.sync_stopped = True
         self.poll_timer.stop()
         inbox_timer = getattr(self, "inbox_timer", None)
         if inbox_timer is not None:
@@ -3445,11 +3495,11 @@ class DashboardPage(QWidget):
         id = table.item(items[0].row(), 0).data(Qt.ItemDataRole.UserRole)
         return getattr(self.portal, key)[id]
 
-    def perform(self, action):
+    def perform(self, action, *, student_id=None):
         if action not in self.portal.actions:
             return
         try:
-            fields = self.action_fields(action)
+            fields = self.action_fields(action, student_id=student_id)
             if fields is None:
                 return
             happened_at = datetime.now().astimezone()
@@ -3475,7 +3525,7 @@ class DashboardPage(QWidget):
         self.refresh()
         self.load_recent_activity()
 
-    def action_fields(self, action):
+    def action_fields(self, action, *, student_id=None):
         title = TITLES[action]
         form = RecordForm(self, title)
         lookups = self.portal.lookups
@@ -3570,8 +3620,12 @@ class DashboardPage(QWidget):
                 for s in self.portal.students.values()
                 if s.status == "active"
             ]
-            form.choose("student", "Student", choices)
+            form.choose("student", "Student", choices, student_id)
             student_choice = form.inputs["student"]
+            if student_id is not None:
+                if student_choice.currentData() != student_id:
+                    raise PortalError("Student is no longer available for enrolment.")
+                student_choice.setEnabled(False)
             selected_student = QLabel()
             selected_student.setWordWrap(True)
             selected_student.setObjectName("panelDescription")
@@ -3618,21 +3672,18 @@ class DashboardPage(QWidget):
         elif action == "assign_lecturer":
             form.choose("offering", "Course offering", lookups.get("offerings", []))
             form.choose("lecturer", "Lecturer", lookups.get("lecturers", []))
-        values = form.values()
-        if values is None:
-            return None
+        values = form.values(lambda fields: self.validate_fields(action, fields))
+        return None if values is None else dict(values, **extra)
 
+    @staticmethod
+    def validate_fields(action, values):
         if action in ("add_course", "edit_course"):
             code = values.get("code", "").strip().upper()
             title_value = values.get("title", "").strip()
             if not code or len(code) > 20 or not all(ch.isalnum() or ch in "-_" for ch in code):
-                QMessageBox.warning(
-                    self, "Course details", "Enter a course code using letters, numbers, hyphens or underscores."
-                )
-                return None
+                raise ValueError("Enter a course code using letters, numbers, hyphens or underscores.")
             if not title_value:
-                QMessageBox.warning(self, "Course details", "Enter a course name.")
-                return None
+                raise ValueError("Enter a course name.")
             values["code"] = code
             values["title"] = title_value
 
@@ -3640,39 +3691,29 @@ class DashboardPage(QWidget):
             first_name = values.get("first_name", "").strip()
             last_name = values.get("last_name", "").strip()
             if action == "add_student" and not values.get("number", "").strip():
-                QMessageBox.warning(self, "Student details", "Enter an official student ID.")
-                return None
+                raise ValueError("Enter an official student ID.")
             if action == "add_student" and (not first_name or not last_name):
-                QMessageBox.warning(self, "Student details", "Enter both given name(s) and surname.")
-                return None
+                raise ValueError("Enter both given name(s) and surname.")
             if action == "edit_student" and bool(first_name) != bool(last_name):
-                QMessageBox.warning(self, "Student details", "Enter both names or leave both unchanged.")
-                return None
+                raise ValueError("Enter both names or leave both unchanged.")
             if action == "edit_student" and not first_name and not last_name:
                 values.pop("first_name")
                 values.pop("last_name")
             email = values.get("email", "").strip()
             if not email:
-                QMessageBox.warning(self, "Student details", "Enter an email address.")
-                return None
+                raise ValueError("Enter an email address.")
             if (email.count("@") != 1 or any(ch.isspace() for ch in email)
                     or email.startswith("@") or email.endswith("@")
                     or "." not in email.rsplit("@", 1)[1]):
-                QMessageBox.warning(self, "Student details", "Enter a valid email address.")
-                return None
+                raise ValueError("Enter a valid email address.")
             if not values.get("study_level"):
-                QMessageBox.warning(self, "Student details", "Enter a Semester.")
-                return None
+                raise ValueError("Enter a Semester.")
             phone = values.get("phone_number", "").strip()
             if (
                 len(phone) != 8 or not phone.isascii() or not phone.isdigit()
                 or phone.startswith("0")
             ):
-                QMessageBox.warning(
-                    self, "Student details",
-                    "Enter 8 local digits without the leading zero."
-                )
-                return None
+                raise ValueError("Enter 8 local digits without the leading zero.")
             values["phone_number"] = "+232" + phone
             admitted_on = values.get("admitted_on", "").strip()
             try:
@@ -3680,13 +3721,8 @@ class DashboardPage(QWidget):
                 if len(admitted_on) != 10 or parsed_admission_date.strftime("%Y-%m-%d") != admitted_on:
                     raise ValueError
             except ValueError:
-                QMessageBox.warning(
-                    self, "Student details", "Enter the admission date as YYYY-MM-DD."
-                )
-                return None
+                raise ValueError("Enter the admission date as YYYY-MM-DD.")
             values["admitted_on"] = admitted_on
-
-        return dict(values, **extra)
 
 class StudentPortalApp(QMainWindow):
     def __init__(self, portal):
