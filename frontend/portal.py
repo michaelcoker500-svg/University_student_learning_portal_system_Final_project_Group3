@@ -1547,6 +1547,8 @@ class DashboardPage(QWidget):
         self.poll_timer.setInterval(15000)
         self.poll_timer.timeout.connect(self.poll)
         self.setup_ui()
+        from .inbox_navigation import setup_dashboard
+        setup_dashboard(self)
         self.display()
         self.load_recent_activity()
         if not portal.preview:
@@ -2890,9 +2892,12 @@ class DashboardPage(QWidget):
         self.update_notification_badge()
         self.render_recent_activity()
 
-    def open_notifications(self):
+    def open_notifications(self, checked=False, *, focus_id=None):
+        from .inbox_navigation import wire_inbox
         dialog = IntegrationHub(self, self.portal, "notifications")
+        wire_inbox(self, dialog, focus_id)
         dialog.exec()
+        dialog.deleteLater()
         self.load_inbox_count()
         count = getattr(dialog, "unread_count", None)
         if count is not None:
@@ -2930,6 +2935,8 @@ class DashboardPage(QWidget):
         for item in outcome.get("items", []):
             prefix = "● " if not item["read_at"] else ""
             self.notification_list.addItem(f"{prefix}{item['title']} · {item['message']}")
+            entry = self.notification_list.item(self.notification_list.count() - 1)
+            entry.setData(Qt.ItemDataRole.UserRole, item.get("id"))
         if not self.notification_list.count():
             self.notification_list.addItem("No notifications yet.")
         count = outcome["unread"]
