@@ -2,6 +2,18 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "Backend + live GUI (database laptop)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "backend.host_gui",
+      "args": [
+        "--host",
+        "${input:backendIP}"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
       "name": "Frontend - live GUI",
       "type": "debugpy",
       "request": "launch",
@@ -14,7 +26,9 @@
       "type": "debugpy",
       "request": "launch",
       "program": "${workspaceFolder}/main.py",
-      "args": ["--demo"],
+      "args": [
+        "--demo"
+      ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },
@@ -31,7 +45,10 @@
       "type": "debugpy",
       "request": "launch",
       "module": "backend.portal_service",
-      "args": ["--host", "${input:backendIP}"],
+      "args": [
+        "--host",
+        "${input:backendIP}"
+      ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     }

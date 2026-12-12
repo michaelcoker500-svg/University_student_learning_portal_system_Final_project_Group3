@@ -543,6 +543,30 @@ class LoginPage(QWidget):
             self.error_label.clear()
             self.show_connection()
 
+    def activate_invited_account(self):
+        from .live_modules import Form
+        form=Form(self,"Activate your portal account")
+        form.line("username","Invited username",self.username_input.text())
+        form.line("activation_code","Activation code")
+        password=QLineEdit();password.setEchoMode(QLineEdit.EchoMode.Password)
+        form.layout.addRow("New password (12–256 characters)",password)
+        confirm=QLineEdit();confirm.setEchoMode(QLineEdit.EchoMode.Password)
+        form.layout.addRow("Confirm new password",confirm)
+        values=form.values()
+        if values is None:
+            return
+        if password.text()!=confirm.text():
+            self.error_label.setText("The passwords do not match.")
+            return
+        try:
+            self.portal.request("activate_invitation",**values,password=password.text())
+        except PortalError as error:
+            self.error_label.setText(str(error))
+            return
+        self.username_input.setText(values["username"])
+        self.error_label.setText("Account activated. Sign in with your new password.")
+        self.password_input.setFocus()
+
     def login(self):
         username, password = self.username_input.text().strip(), self.password_input.text()
         if not username or not password:
@@ -626,6 +650,10 @@ class LoginPage(QWidget):
         login_layout.addWidget(description)
         login_layout.addWidget(self.connection_label)
         login_layout.addWidget(choose)
+        if not self.portal.preview:
+            activate = PortalButton("Activate an invited account", "secondary")
+            activate.clicked.connect(self.activate_invited_account)
+            login_layout.addWidget(activate)
         login_layout.addSpacing(25)
 
         login_layout.addWidget(username_label)
@@ -1208,7 +1236,7 @@ class InboxCountTask(QRunnable):
 
     def run(self):
         try:
-            result = self.portal.request("notifications", limit=1, offset=0)
+            result = self.portal.request("notifications", limit=8, offset=0)
             unread = result.get("unread") if isinstance(result, dict) else None
             if type(unread) is not int or unread < 0:
                 raise PortalError("The server returned an invalid unread count.", 502)
@@ -1488,7 +1516,7 @@ class DashboardPage(QWidget):
             self.mark_updated()
             self.poll_timer.start()
             self.inbox_timer = QTimer(self)
-            self.inbox_timer.setInterval(60000)
+            self.inbox_timer.setInterval(5000)
             self.inbox_timer.timeout.connect(self.load_inbox_count)
             self.inbox_timer.start()
             QTimer.singleShot(0, self.load_inbox_count)
@@ -1583,7 +1611,7 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip("Click to view notifications")
         self.notification_button.clicked.connect(self.open_notifications)
         bar.addWidget(self.notification_button)
-        if not self.portal.preview and ("create_class_session" in self.portal.actions or "Student" in self.portal.user["roles"]):
+        if not self.portal.preview and self.portal.actions.intersection({"open_qr_session","submit_qr_attendance","create_class_session"}):
             from .qr_dialog import QRDialog
             qr_button = PortalButton("QR attendance", "secondary")
             qr_button.clicked.connect(lambda: QRDialog(self, self.portal).exec())
@@ -1768,12 +1796,37 @@ class DashboardPage(QWidget):
         if not pointer_inside and not focus_inside:
             self.set_sidebar_expanded(False)
 
+    def add_room_panel(self, layout):
+        if self.portal.preview:
+            return
+        heading = QLabel("Classrooms · Sierra Leone time (UTC)")
+        heading.setObjectName("panelHeading")
+        layout.insertWidget(2, heading)
+        self.room_list = QListWidget()
+        self.room_list.setObjectName("activityList")
+        self.room_list.setFixedHeight(110)
+        self.room_list.itemDoubleClicked.connect(lambda *_: self.open_timetable())
+        layout.insertWidget(3, self.room_list)
+
+    def display_rooms(self):
+        if not hasattr(self, "room_list"):
+            return
+        self.room_list.clear()
+        for row in self.portal.lookups.get("class_rooms", []):
+            self.room_list.addItem(
+                f"{row['phase']} · {row['course_code']} · Room {row['room']} · "
+                f"{row['starts']}–{row['ends']} · {row['course_title']} · {row['topic']}"
+            )
+        if not self.room_list.count():
+            self.room_list.addItem("No rooms scheduled for your courses.")
+
     def dashboard(self):
         if self.lecturer:
             # Dedicated lecturer landing page. Administrator and student
             # dashboards keep the original layout below.
             from .lecturer_dashboard import build_lecturer_dashboard
             self.lecturer_dashboard = build_lecturer_dashboard(self)
+            self.add_room_panel(self.lecturer_dashboard.widget.widget().layout())
             return self.lecturer_dashboard.widget
         page = QFrame()
         page.setObjectName("dashboardPage")
@@ -1792,6 +1845,7 @@ class DashboardPage(QWidget):
         )
         description.setObjectName("panelDescription")
         lay.addWidget(description)
+        self.add_room_panel(lay)
         if self.portal.preview:
             demo_note = QLabel("Demonstration mode · fictional records held in memory")
             demo_note.setObjectName("noticeSummary")
@@ -2005,8 +2059,7 @@ class DashboardPage(QWidget):
         performance_heading.setObjectName("panelHeading")
         performance.content_layout.addWidget(performance_heading)
         performance_note = QLabel(
-            "Grades and assessment marks are not included in the current API. "
-            "Lesson completion is shown separately and is not a grade."
+            "Open Academic progress to view published assessment marks."
         )
         performance_note.setObjectName("panelDescription")
         performance_note.setWordWrap(True)
@@ -2154,7 +2207,7 @@ class DashboardPage(QWidget):
         self.analytics_academic_summary.setObjectName("noticeSummary")
         self.analytics_academic_summary.setWordWrap(True)
         progress_card.content_layout.addWidget(self.analytics_academic_summary)
-        progress_note = QLabel("Assessment grades are not included in the current API snapshot.")
+        progress_note = QLabel("Use Academic tools → Gradebook to review assessment results.")
         progress_note.setObjectName("panelDescription")
         progress_note.setWordWrap(True)
         progress_card.content_layout.addWidget(progress_note)
@@ -2218,6 +2271,7 @@ class DashboardPage(QWidget):
         self.lecturer_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.lecturer_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.lecturer_table.setAlternatingRowColors(True)
+        self.lecturer_table.horizontalHeader().setSortIndicator(0, Qt.SortOrder.AscendingOrder)
         self.lecturer_table.setSortingEnabled(True)
         self.lecturer_table.cellDoubleClicked.connect(lambda _row, _col: self.view_selected_lecturer())
         self.lecturer_search.textChanged.connect(self.filter_lecturer_table)
@@ -2496,6 +2550,7 @@ class DashboardPage(QWidget):
         table.setShowGrid(False)
         table.verticalHeader().setDefaultSectionSize(42)
         table.setCornerButtonEnabled(False)
+        table.horizontalHeader().setSortIndicator(0, Qt.SortOrder.AscendingOrder)
         layout.addWidget(table)
         self.tables[key], self.searches[key] = table, search
         if key == "students":
@@ -2588,11 +2643,12 @@ class DashboardPage(QWidget):
                                     if enrollment.course_code == record.code})
                     cells = [record.code, record.title, str(record.credits), record.department,
                              ", ".join(terms) if terms else "Not present in current enrolments",
-                             "Not provided by API", "Not provided by API"]
+                             record.assigned_lecturers or "—",
+                             "—" if record.is_active is None else "Active" if record.is_active else "Inactive"]
                 elif key == "enrollments":
                     year, semester = term_parts(record.term)
                     cells = [str(record.id), record.student_number, record.student, record.course,
-                             record.course_code, year, semester, "Not provided by API", record.status.title()]
+                             record.course_code, year, semester, record.enrolled_on or "—", record.status.title()]
                 else:
                     cells = record.cells()
                 for j, value in enumerate(cells):
@@ -2610,11 +2666,11 @@ class DashboardPage(QWidget):
                     table.setItem(i, j, item)
                 if record.id == selected:
                     table.selectRow(i)
-            self.filter_table(key, self.searches[key].text())
             table.resizeColumnsToContents()
             if sortable:
                 table.setSortingEnabled(True)
                 table.sortItems(max(0, sort_column), sort_order)
+            self.filter_table(key, self.searches[key].text())
 
         students = list(self.portal.students.values())
         courses = list(self.portal.courses.values())
@@ -2708,12 +2764,14 @@ class DashboardPage(QWidget):
         if self.lecturer_directory_available:
             self.update_lecturer_table()
         # Update the notification number in the top bar
+        self.display_rooms()
         self.update_notification_badge()
         self.render_recent_activity()
 
     def open_notifications(self):
         dialog = IntegrationHub(self, self.portal, "notifications")
         dialog.exec()
+        self.load_inbox_count()
         count = getattr(dialog, "unread_count", None)
         if count is not None:
             self.notification_button.setText(f"🔔 {count}")
@@ -2734,7 +2792,23 @@ class DashboardPage(QWidget):
             self.notification_button.setText("🔔")
             self.notification_button.setToolTip("Unread count unavailable · open notifications for details.")
             return
+        self.live_inbox = outcome
+        self.display_inbox()
+
+    def display_inbox(self):
+        outcome = getattr(self, "live_inbox", None)
+        if outcome is None:
+            self.notice_summary.setText("Loading notifications…")
+            self.notification_list.clear()
+            return
+        self.notification_list.clear()
+        for item in outcome.get("items", []):
+            prefix = "● " if not item["read_at"] else ""
+            self.notification_list.addItem(f"{prefix}{item['title']} · {item['message']}")
+        if not self.notification_list.count():
+            self.notification_list.addItem("No notifications yet.")
         count = outcome["unread"]
+        self.notice_summary.setText(f"{count} unread · Open the bell for the full inbox.")
         self.notification_button.setText(f"🔔 {count}")
         self.notification_button.setToolTip(f"{count} unread notification(s)")
 
@@ -2758,34 +2832,53 @@ class DashboardPage(QWidget):
         open_reports_analytics(self, self.portal)
 
     def open_learning_materials(self):
+        if not self.portal.preview:
+            from .live_modules import LiveWindow
+            return LiveWindow(self, self.portal, "material").exec()
         from .learning_materials import LearningMaterialsWindow
         LearningMaterialsWindow(self, self.portal).exec()
 
     def open_assignments(self):
+        if not self.portal.preview:
+            from .live_modules import LiveWindow
+            return LiveWindow(self, self.portal, "assignment").exec()
         from .assignments import AssignmentWindow
         AssignmentWindow(self, self.portal).exec()
 
     def open_submissions(self):
+        if not self.portal.preview:
+            from .live_modules import LiveWindow
+            return LiveWindow(self, self.portal, "submission").exec()
         from .submissions import SubmissionsWindow
         SubmissionsWindow(self, self.portal).exec()
 
     def open_timetable(self):
+        if not self.portal.preview:
+            from .live_modules import LiveWindow
+            LiveWindow(self, self.portal, "timetable").exec()
+            self.refresh_async()
+            return
         from .timetable import TimetableWindow
         TimetableWindow(self, self.portal).exec()
 
     def open_finance(self):
+        if not self.portal.preview:
+            from .live_modules import LiveWindow
+            return LiveWindow(self, self.portal, "finance").exec()
         from .finance import FinanceWindow
         FinanceWindow(self, self.portal).exec()
 
     def open_user_management(self):
+        if not self.portal.preview:
+            from .live_modules import LiveWindow
+            return LiveWindow(self, self.portal, "accounts").exec()
         from .user_management import UserManagementWindow
         UserManagementWindow(self, self.portal).exec()
 
     def update_notification_badge(self):
         """Preview uses local checks; live unread count is loaded from the inbox."""
         if not self.portal.preview:
-            self.notification_button.setText("🔔")
-            self.notification_button.setToolTip("Open your notifications to load the server unread count.")
+            self.display_inbox()
             return
         no_notifications_message = (
             "No items need attention in the loaded records."
@@ -3361,6 +3454,11 @@ class DashboardPage(QWidget):
             return
         self.audit_events.insert(0, self.make_audit_entry(action, fields, result, happened_at))
         if action == "add_student":
+            self.tables["students"].sortItems(0, Qt.SortOrder.AscendingOrder)
+            self.searches["students"].clear()
+            for filters in (self.status_filters, self.department_filters, self.programme_filters):
+                if "students" in filters:
+                    filters["students"].setCurrentIndex(0)
             message = "Student added · official ID " + str(fields["number"])
         else:
             message = TITLES[action] + " · record " + str(result["id"])

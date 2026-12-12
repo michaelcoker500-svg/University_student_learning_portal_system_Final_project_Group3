@@ -30,12 +30,16 @@ def gradebook(conn, who):
     assessments = rows(conn, f"""SELECT a.assessment_id AS id, a.title,a.offering_id,a.due_on,a.published
         FROM uslp.assessments a JOIN uslp.course_offerings o USING(offering_id)
         WHERE {TEACHER_SCOPE} ORDER BY a.due_on DESC,a.assessment_id DESC""", **access)
-    results = rows(conn, """SELECT c.course_code,a.title,g.mark_percent FROM uslp.grades g
-        JOIN uslp.assessments a USING(assessment_id) JOIN uslp.enrollments e USING(enrollment_id)
+    results = rows(conn, f"""SELECT c.course_code,c.course_title,a.title,g.mark_percent,
+        d.student_number,d.full_name AS student_name,d.programme_name,t.semester_name,y.session_name
+        FROM uslp.grades g JOIN uslp.assessments a ON a.assessment_id=g.assessment_id
+        JOIN uslp.enrollments e ON e.enrollment_id=g.enrollment_id AND e.offering_id=a.offering_id
         JOIN uslp.course_offerings o ON o.offering_id=a.offering_id JOIN uslp.courses c USING(course_id)
-        JOIN uslp.student_accounts sa ON sa.student_id=e.student_id
-        WHERE :own AND sa.user_id=:uid AND a.published AND g.published
-        ORDER BY a.due_on DESC,a.assessment_id DESC""", **access)
+        JOIN uslp.semesters t USING(semester_id) JOIN uslp.academic_sessions y USING(academic_session_id)
+        JOIN uslp.v_student_directory d ON d.student_id=e.student_id
+        WHERE a.published AND g.published AND ({TEACHER_SCOPE} OR (:own AND EXISTS
+        (SELECT 1 FROM uslp.student_accounts sa WHERE sa.student_id=e.student_id AND sa.user_id=:uid)))
+        ORDER BY a.due_on DESC,a.assessment_id DESC,d.student_number""", **access)
     return dict(offerings=offerings, assessments=assessments, results=results)
 
 

@@ -134,8 +134,14 @@ def configure(owner, username, display, role, password, profile=None, path=None)
             """).fetchone()[0]
             if not installed:
                 conn.execute(MIGRATION.read_text(encoding="utf-8"))
-            conn.execute(ROSTER_MIGRATION.read_text(encoding="utf-8"))
-            conn.execute(PORTAL_VIEW_MIGRATION.read_text(encoding="utf-8"))
+            modern = conn.execute("""SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema='uslp' AND table_name='students' AND column_name='student_number'
+                AND data_type='bigint')""").fetchone()[0]
+            if not modern:
+                conn.execute(ROSTER_MIGRATION.read_text(encoding="utf-8"))
+                conn.execute(PORTAL_VIEW_MIGRATION.read_text(encoding="utf-8"))
+            elif not conn.execute("SELECT to_regclass('uslp_portal.students')").fetchone()[0]:
+                raise ValueError("Restore the matching uslp_portal.students compatibility view from your backup.")
             grant_runtime(conn, runtime, new_settings)
             match = conn.execute(
                 "SELECT display_name, is_active, ARRAY(SELECT r.role_name "

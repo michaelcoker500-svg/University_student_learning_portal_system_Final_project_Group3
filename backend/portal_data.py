@@ -124,7 +124,7 @@ class Access:
             "list_lecturers", "get_lecturer",
             "add_lecturer", "edit_lecturer",
         }:
-            return "Administrator" in self.roles and permission in self.permissions
+            return bool({"Administrator", "Super Administrator"} & self.roles) and permission in self.permissions
 
         return permission in self.permissions and (
             self.staff
@@ -186,14 +186,13 @@ def snapshot(conn, who):
             f"""
             SELECT s.student_id AS id,s.student_number AS number,s.roster_number,d.full_name AS name,
                    d.first_name,d.last_name,d.gender,d.department_name AS department,d.study_level,d.email,
-                   to_jsonb(student_row)->>'phone_number' AS phone_number,
+                   to_jsonb(d)->>'phone_number' AS phone_number,
                    student_details.admitted_on::text AS admitted_on,
                    s.programme_id,d.programme_name AS programme,s.status,s.updated_at::text AS version
             FROM (SELECT student_id, student_number, programme_id, status, updated_at,
                          row_number() OVER (ORDER BY student_id) AS roster_number
                   FROM uslp_portal.students) s
             JOIN uslp.v_student_directory d USING(student_id)
-            LEFT JOIN uslp.students student_row ON student_row.student_number = s.student_id
            LEFT JOIN uslp.student_profile_details student_details ON student_details.student_id = s.student_id
             WHERE {STUDENT_SCOPE} ORDER BY s.roster_number
         """,
@@ -204,7 +203,14 @@ def snapshot(conn, who):
             conn,
             f"""
             SELECT c.course_id AS id,c.course_code AS code,c.course_title AS title,c.credits,
-                   c.total_lessons,c.department_id,d.department_name AS department,c.updated_at::text AS version
+                   c.total_lessons,c.department_id,d.department_name AS department,c.updated_at::text AS version,
+                   c.is_active, (SELECT string_agg(DISTINCT concat_ws(' ',l.first_name,l.last_name),', ')
+                       FROM uslp.course_offerings o JOIN uslp.teaching_assignments ta USING(offering_id)
+                       JOIN uslp.lecturers l USING(lecturer_id)
+                       WHERE o.course_id=c.course_id AND l.is_active AND
+                         (:staff OR (:lecturer AND l.user_id=:uid) OR (:student AND EXISTS(
+                           SELECT 1 FROM uslp.enrollments e JOIN uslp.student_accounts a USING(student_id)
+                           WHERE e.offering_id=o.offering_id AND a.user_id=:uid)))) AS assigned_lecturers
             FROM uslp.courses c JOIN uslp.departments d USING(department_id)
             WHERE {COURSE_SCOPE} ORDER BY c.course_code
         """,
@@ -216,7 +222,7 @@ def snapshot(conn, who):
             f"""
             SELECT e.enrollment_id AS id,s.student_number,d.full_name AS student,c.course_title AS course,
                    c.course_code, concat(t.semester_name,' / ',y.session_name) AS term,
-                   e.lessons_completed,c.total_lessons,e.status,e.offering_id
+                   e.lessons_completed,c.total_lessons,e.status,e.offering_id,e.enrolled_on::text AS enrolled_on
             FROM uslp.enrollments e JOIN uslp_portal.students s USING(student_id)
             JOIN uslp.v_student_directory d USING(student_id) JOIN uslp.course_offerings o USING(offering_id)
             JOIN uslp.courses c USING(course_id) JOIN uslp.semesters t USING(semester_id)
@@ -260,21 +266,27 @@ def snapshot(conn, who):
             lookups["offerings"] = rows(
                 conn,
                 """
-                SELECT o.offering_id AS id,o.enrollment_open AS open,concat(c.course_code,' · ',c.course_title,
+                SELECT o.offering_id AS id,o.enrollment_open AND c.is_active AS open,concat('#',o.offering_id,' · ',c.course_code,' · ',c.course_title,
                        ' · ',s.semester_name,' / ',a.session_name) AS name FROM uslp.course_offerings o
                 JOIN uslp.courses c USING(course_id) JOIN uslp.semesters s USING(semester_id)
                 JOIN uslp.academic_sessions a USING(academic_session_id) ORDER BY a.starts_on DESC,s.starts_on DESC,c.course_code
             """,
             )
-    if "Administrator" in who.roles and "courses.manage" in who.permissions:
+    if {"Administrator", "Super Administrator"} & who.roles and "courses.manage" in who.permissions:
         if "list_lecturers" in ACTIONS and who.allows("list_lecturers"):
             _, read_directory = ACTIONS["list_lecturers"]
             lookups["lecturer_directory"] = read_directory(conn, who)
         elif "list_lecturers" not in ACTIONS:
             lookups["lecturer_directory"] = lecturer_directory_snapshot(conn)
+    linked_student = {}
+    if "Student" in who.roles:
+        linked_student["student_number"] = conn.scalar(text("""
+            SELECT s.student_number FROM uslp.student_accounts a JOIN uslp_portal.students s USING(student_id)
+            WHERE a.user_id=:uid"""), {"uid":who.user_id})
     actions = [name for name in ACTIONS if who.allows(name)]
     return {
         "user": {
+            **linked_student,
             "username": who.username,
             "name": who.name,
             "roles": sorted(who.roles),
@@ -297,7 +309,8 @@ def audit_log(conn, who, limit=50, offset=0):
     if type(offset) is not int or offset < 0:
         raise PortalError("Audit page offset must be zero or greater.")
 
-    total = conn.execute(text("SELECT count(*) FROM uslp.audit_logs")).scalar_one()
+    audit_scope = {"finance": "finance.manage" in who.permissions}
+    total = conn.execute(text("SELECT count(*) FROM uslp.audit_logs WHERE table_name NOT IN ('fee_entries','fee_structures') OR :finance"),audit_scope).scalar_one()
     entries = rows(
         conn,
         """
@@ -308,11 +321,12 @@ def audit_log(conn, who, limit=50, offset=0):
                a.old_data, a.new_data
         FROM uslp.audit_logs a
         LEFT JOIN uslp.users u ON u.user_id=a.actor_user_id
+        WHERE a.table_name NOT IN ('fee_entries','fee_structures') OR :finance
         ORDER BY a.occurred_at DESC, a.audit_id DESC
         LIMIT :limit OFFSET :offset
         """,
         limit=limit,
-        offset=offset,
+        offset=offset, **audit_scope,
     )
     return {"entries": entries, "total": total, "limit": limit, "offset": offset}
 
@@ -386,11 +400,29 @@ def required_admission_date(value):
     return parsed_date
 
 
+def current_roster(conn):
+    return conn.scalar(text("""SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns WHERE table_schema='uslp'
+        AND table_name='students' AND column_name='student_number' AND data_type='bigint')"""))
+
+
 def add_student(
     conn, who, number, name=None, programme=None, *,
     first_name=None, last_name=None, email, study_level,
     admitted_on, gender=None, phone_number,
 ):
+    if current_roster(conn):
+        first, last = label(first_name, 80), label(last_name, 80)
+        return one(conn, """
+            INSERT INTO uslp.students
+                (student_id, programme_id, first_name, last_name, email, phone_number,
+                 study_level, admitted_on, gender)
+            VALUES (:number, :programme, :first, :last, :email, :phone, :level, :admitted, :gender)
+            RETURNING student_number AS id
+        """, number=label(number, 40), programme=positive(programme), first=first, last=last,
+                   email=required_email(email), phone=required_phone_number(phone_number),
+                   level=positive(study_level, 32767), admitted=required_admission_date(admitted_on),
+                   gender=checked_student_gender(gender))
     if first_name is not None or last_name is not None:
         first = label(first_name, 80)
         last = label(last_name, 80)
@@ -457,6 +489,21 @@ def edit_student(
         "programme": positive(programme),
         "version": label(version, 80),
     }
+    if current_roster(conn):
+        if name is not None and first_name is None and last_name is None:
+            old = one(conn, "SELECT full_name FROM uslp_portal.students WHERE student_id=:id", id=params["id"])
+            if label(name, 240) != old["full_name"]:
+                raise PortalError("Supply the given names and surname to change the name.")
+        if first_name is not None or last_name is not None:
+            first_name, last_name = label(first_name, 80), label(last_name, 80)
+        return one(conn, """
+            UPDATE uslp.students SET programme_id=:programme, first_name=coalesce(:first,first_name),
+                last_name=coalesce(:last,last_name), email=:email, phone_number=:phone,
+                admitted_on=:admitted, study_level=:level, gender=coalesce(:gender,gender)
+            WHERE student_number=:id AND updated_at::text=:version RETURNING student_number AS id
+        """, **params, first=first_name, last=last_name, email=required_email(email),
+                   phone=required_phone_number(phone_number), admitted=required_admission_date(admitted_on),
+                   level=positive(study_level,32767), gender=checked_student_gender(gender) if gender is not None else None)
     assignments = ["programme_id = :programme"]
     if gender is not None:
         params["gender"] = checked_student_gender(gender)
@@ -553,6 +600,11 @@ def deactivate_student(conn, who, id):
         "AND status='active' RETURNING student_id AS id",
         id=positive(id),
     )
+
+
+def reactivate_student(conn, who, id):
+    return one(conn, "UPDATE uslp_portal.students SET status='active' WHERE student_id=:id "
+                     "AND status='inactive' RETURNING student_id AS id", id=positive(id))
 
 
 def delete_student(conn, who, id):
@@ -746,6 +798,7 @@ ACTIONS = {
     "add_student": ("students.create", add_student),
     "edit_student": ("students.update", edit_student),
     "deactivate_student": ("students.deactivate", deactivate_student),
+    "reactivate_student": ("students.deactivate", reactivate_student),
     "delete_student": ("students.delete", delete_student),
     "add_course": ("courses.manage", add_course),
     "edit_course": ("courses.manage", edit_course),

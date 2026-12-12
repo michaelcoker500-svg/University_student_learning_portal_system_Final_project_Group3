@@ -35,11 +35,11 @@ class ReportsAnalyticsWindow(QDialog):
             reports.extend(("Academic results", "Academic progress"))
         if "attendance_reports" in self.portal.actions:
             reports.append("Attendance")
-        if self.portal.preview or lecturer:
+        if self.portal.preview or lecturer or "list_resources" in self.portal.actions:
             reports.extend(("Assignments", "Submissions", "Timetable"))
         if "list_lecturers" in self.portal.actions and not student:
             reports.append("Lecturers")
-        if roles.intersection({"Administrator", "Super Administrator", "Finance", "Finance Staff"}):
+        if "list_fees" in self.portal.actions or roles.intersection({"Administrator", "Super Administrator", "Finance", "Finance Staff"}):
             reports.append("Finance")
         return reports
 
@@ -96,6 +96,16 @@ class ReportsAnalyticsWindow(QDialog):
     def _load_report(self, kind):
         self.search.clear()
         self.filter.blockSignals(True); self.filter.clear(); self.filter.addItem("All values", "")
+        operations = {"Assignments": ("list_resources", {"kind":"assignment"}),
+                      "Submissions": ("list_submissions", {}), "Timetable": ("list_timetable", {}),
+                      "Finance": ("list_fees", {}), "Lecturers": ("list_lecturers", {})}
+        if not self.portal.preview and kind in operations and operations[kind][0] in self.portal.actions:
+            action,fields = operations[kind]
+            self.rows, self.headers = [], []
+            self.filter.blockSignals(False)
+            self._render()
+            self._queue_read(kind,action,**fields)
+            return
         if kind == "Students":
             self.headers = ["Student ID", "Name", "Programme", "Department", "Status"]
             self.rows = [[s.number, s.name, s.programme, s.department or "Not available", s.status.title()]
@@ -193,7 +203,7 @@ class ReportsAnalyticsWindow(QDialog):
                               f"SLE {r.get('amount', 0):,.2f}", r.get("status")] for r in store.payments.values()]
                 self.filter_note.setText("Fictional transactions from the existing finance preview store; no payments were processed.")
             else:
-                self.filter_note.setText("No live finance report API is available.")
+                self.filter_note.setText("Finance reporting requires the finance permission and the host update.")
         if "Student" in self.portal.user.get("roles", []) and not self.portal.user.get("staff"):
             number = str(self.portal.user.get("student_number") or self.portal.user.get("linked_student_number") or "")
             name = str(self.portal.user.get("name") or "").casefold()
@@ -238,7 +248,13 @@ class ReportsAnalyticsWindow(QDialog):
         if isinstance(result, Exception):
             self.filter_note.setText(f"Report data could not be loaded: {result}")
             return
-        if kind == "Attendance":
+        if kind in ("Assignments","Submissions","Timetable","Finance","Lecturers"):
+            records = result.get("lecturers" if kind=="Lecturers" else "items", [])
+            self.headers = list(records[0]) if records else ["Records"]
+            self.rows = [[r.get(k,"") for k in self.headers] for r in records]
+            self.filter_note.setText(f"{len(records)} authorized records loaded." +
+                                     (" Open the module for further pages." if len(records)==100 else ""))
+        elif kind == "Attendance":
             records = result.get("groups", {}).get("items", [])
             if records:
                 self.headers = list(records[0])
@@ -248,12 +264,13 @@ class ReportsAnalyticsWindow(QDialog):
         else:
             marks = result.get("results", [])
             if kind == "Academic results":
-                self.rows = [[r.get("course_code", ""), r.get("title", ""), r.get("mark_percent", "Not supplied")]
+                self.headers = ["Student ID", "Student", "Course", "Assessment", "Published mark (%)"]
+                self.rows = [[r.get("student_number",""),r.get("student_name",""),r.get("course_code", ""), r.get("title", ""), r.get("mark_percent", "Not supplied")]
                              for r in marks]
                 self.filter_note.setText("Published assessment marks only; no GPA or grade classification is calculated.")
             else:
                 self.rows = [[r.get("student_number", "Not supplied"), r.get("student_name", "Not supplied"),
-                              "Not supplied", r.get("session_name", "Not supplied"), r.get("semester_name", "Not supplied"),
+                              r.get("programme_name", "Not supplied"), r.get("session_name", "Not supplied"), r.get("semester_name", "Not supplied"),
                               r.get("course_code", ""), f"{r.get('mark_percent', 'Not supplied')}% · {r.get('title', '')}",
                               "Published assessment"] for r in marks]
                 self.filter_note.setText("Published assessment data only; official calculations are not inferred.")

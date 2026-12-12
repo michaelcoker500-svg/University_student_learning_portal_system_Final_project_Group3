@@ -14,6 +14,8 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from . import gradebook
 from . import attendance
 from . import qr_attendance
+from .invitations import activate_invitation
+from . import live_modules, dashboard_events
 from . import academic_reads
 from .portal_data import student_gender_options
 from .portal_data import ACTIONS, Access, PortalError, audit_log, snapshot
@@ -102,6 +104,10 @@ class PortalService:
         return {"token": token}
 
     def request(self, operation, token, fields):
+        if operation == "activate_invitation":
+            with self.engine.begin() as conn:
+                require_fields(activate_invitation,(conn,self.hasher),fields)
+                return activate_invitation(conn,self.hasher,**fields)
         if operation == "login":
             require_fields(self.login, (), fields)
             return self.login(**fields)
@@ -113,10 +119,10 @@ class PortalService:
             if operation == "logout":
                 del self.sessions[token]
                 return {}
-        if operation not in qr_attendance.OPERATIONS and operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
+        if operation not in live_modules.OPERATIONS and operation not in qr_attendance.OPERATIONS and operation not in academic_reads.OPERATIONS and operation not in attendance.OPERATIONS and (operation not in {"snapshot", "audit_log", "student_gender_options"} and operation not in ACTIONS and operation not in gradebook.READS and operation not in gradebook.WRITES):
             raise PortalError("Unknown portal action.", 404)
         with self.engine.begin() as conn:
-            if (operation in {"snapshot", "audit_log"} or operation in gradebook.READS) or operation in attendance.OPERATIONS or operation in academic_reads.READS:
+            if (operation in {"snapshot", "audit_log"} or operation in gradebook.READS) or operation in attendance.READS or operation in academic_reads.READS:
                 # All lists in a response come from the same committed database snapshot.
                 conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             try:
@@ -125,6 +131,13 @@ class PortalService:
                 with self.lock:
                     self.sessions.pop(token, None)
                 raise
+            if operation in live_modules.OPERATIONS:
+                if operation not in live_modules.capabilities(who):
+                    raise PortalError("Your account lacks permission for this operation.", 403)
+                function = live_modules.OPERATIONS[operation]
+                require_fields(function, (conn, who), fields)
+                conn.execute(text("SELECT set_config('uslp.actor_user_id',:uid,true)"), {"uid":str(who.user_id)})
+                return dashboard_events.notify(conn, operation, function(conn, who, **fields))
             if operation in qr_attendance.OPERATIONS:
                 function = qr_attendance.OPERATIONS[operation]
                 require_fields(function, (conn, who), fields)
@@ -135,9 +148,19 @@ class PortalService:
                 require_fields(function, (conn, who), fields)
                 return function(conn, who, **fields)
             if operation in attendance.OPERATIONS:
-                return attendance.dispatch(conn, who, operation, fields, require_fields)
+                return dashboard_events.notify(conn, operation, attendance.dispatch(conn, who, operation, fields, require_fields))
             if operation == "snapshot":
                 result = attendance.advertise(snapshot(conn, who), who)
+                if conn.scalar(text("SELECT to_regclass('uslp.teaching_resources') IS NOT NULL")):
+                    result["actions"].extend(sorted(live_modules.capabilities(who)))
+                    result["lookups"]["class_rooms"] = dashboard_events.rooms(conn, who)
+                    if "Lecturer" in who.roles and "grades.assigned" in who.permissions and conn.scalar(text(
+                            "SELECT EXISTS(SELECT 1 FROM uslp.lecturers WHERE user_id=:id AND is_active)"),{"id":who.user_id}):
+                        result["lookups"]["lecturer_summary"] = live_modules.lecturer_summary(conn,who)
+                if attendance.permitted(who, "create_class_session"):
+                    result["actions"].extend(("open_qr_session", "refresh_qr_token", "close_qr_session"))
+                if who.read_scope("attendance")["student"]:
+                    result["actions"].append("submit_qr_attendance")
                 access = gradebook.scope(who)
                 if access["institution"] or access["assigned"] or access["own"]:
                     result["actions"].append("gradebook")
@@ -168,7 +191,7 @@ class PortalService:
             conn.execute(
                 text("SELECT set_config('uslp.actor_user_id',:actor,true)"), {"actor": str(who.user_id)}
             )
-            return function(conn, who, **fields)
+            return dashboard_events.notify(conn, operation, function(conn, who, **fields))
 
 
 def require_fields(function, positional, fields):
@@ -181,6 +204,7 @@ def require_fields(function, positional, fields):
 def database_error(error):
     code = getattr(error.orig, "sqlstate", None)
     messages = {
+        "23P01": "That time overlaps another class for the offering, lecturer or room.",
         "23505": "That identifier or relationship already exists.",
         "23503": "This record is linked to other data, or a selected record is missing. "
         "Keep the history and deactivate or withdraw the record where appropriate.",
@@ -189,9 +213,9 @@ def database_error(error):
         "22001": "An entered value is too long.",
         "40001": "Another user changed the record. Refresh and try again.",
         "40P01": "Another update is in progress. Refresh and try again.",
-        "42501": "The database service login needs its project grants. Run setup again.",
+        "42501": "The service login needs database grants. On the host run python -m backend.upgrade_live.",
         "42P01": "The project tables are missing. Check the database you selected in setup.",
-        "42703": "The desktop update is missing. Run setup_portal.py.",
+        "42703": "A database column is missing. Check the selected database and run the live upgrade.",
     }
     if code == "23001":  # RESTRICT on newer PostgreSQL versions
         code = "23503"
@@ -221,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             max_size = 1024 * 1024 if self.path == "/save_marks" else 32768
+            if self.path in {"/create_resource","/update_resource","/submit_work"}:
+                max_size = 7 * 1024 * 1024
             if not 1 <= size <= max_size:
                 raise PortalError("Invalid request size.", 413)
             fields = json.loads(self.rfile.read(size))
@@ -231,6 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         except PortalError as error:
             return self.reply(error.status, {"error": str(error)})
         except DBAPIError as error:
+            print("Database operation failed. SQLSTATE", getattr(error.orig, "sqlstate", "unknown"), file=sys.stderr)
             translated = database_error(error)
             return self.reply(translated.status, {"error": str(translated)})
         except (ValueError, TypeError, UnicodeError):

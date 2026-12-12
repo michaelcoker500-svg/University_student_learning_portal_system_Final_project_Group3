@@ -308,6 +308,7 @@ class AcademicProgressWindow(QDialog):
             self.load_error = str(result)
             self.gradebook_status.setText(f"Published marks could not be loaded: {result}")
             return
+        self.rows = [r for r in self.rows if r.get("status") != "Published assessment mark"]
         students = {s.number: s for s in self.portal.students.values()}
         own_ids = {row["student_id"] for row in self.rows}
         linked_number = str(self.user.get("student_number") or self.user.get("linked_student_number") or "")

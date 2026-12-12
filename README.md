@@ -1,5 +1,7 @@
 # Group Three University Student Learning Portal
 
+**For the live database, follow [START-LIVE.md](START-LIVE.md).** This release targets the numbered roster and QR schema in the existing Group Three database. The setup notes below are from earlier releases. Skip the old setup sequence on a configured laptop. The updated API reference and verification results are in [docs/LIVE-API.md](docs/LIVE-API.md).
+
 The PyQt6 desktop GUI uses one HTTPS service on the backend developer's Windows PC. PostgreSQL on that PC holds the supplied BSEM 1101 Semester 3 roster, originally 45 students. The frontend developer needs Python and PyQt6. For everyday development, open the folder containing this README in VS Code.
 
 The downloadable **Group3 Developer Guide** gives the full Windows setup, a pgAdmin walkthrough, the GitHub workflow, two-PC test steps and troubleshooting. Run the commands below from the project root in the VS Code PowerShell terminal.

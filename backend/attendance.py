@@ -47,13 +47,13 @@ REGISTER = OFFERINGS + """
 ), sessions AS (
     SELECT o.*, c.class_session_id, c.starts_at, c.ends_at, c.topic
     FROM offerings o JOIN uslp.class_sessions c USING (offering_id)
-    WHERE o.team_access OR EXISTS (
+    WHERE NOT coalesce((to_jsonb(c)->>'cancelled')::boolean,false) AND (o.team_access OR EXISTS (
         SELECT 1 FROM enrolled e WHERE e.offering_id=o.offering_id AND (
             (e.status='enrolled' AND e.enrolled_on <= (c.starts_at AT TIME ZONE 'UTC')::date)
             OR EXISTS (SELECT 1 FROM uslp.attendance a
                        WHERE a.enrollment_id=e.enrollment_id AND a.class_session_id=c.class_session_id)
         )
-    )
+    ))
 ), roster AS (
     SELECT s.class_session_id, e.enrollment_id, e.student_id, e.student_number, e.student_name,
            e.enrolled_on, e.status AS enrollment_status,

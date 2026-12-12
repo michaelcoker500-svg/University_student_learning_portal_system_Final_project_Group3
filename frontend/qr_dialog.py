@@ -40,6 +40,8 @@ class QRDialog(QDialog):
             self.button("Create class session…", self.create)
             self.button("Close attendance…", self.close_session)
             self.sessions.currentIndexChanged.connect(self.image.clear)
+            self.sessions.currentIndexChanged.connect(self.message.clear)
+            self.button("Reload class list", self.load_sessions)
             self.run(self.load_sessions)
         if "Student" in portal.user["roles"]:
             self.token = QLineEdit()
@@ -70,10 +72,20 @@ class QRDialog(QDialog):
             offset = page["next_offset"]
 
     def load_sessions(self):
+        previous = self.sessions.currentData()
+        now = datetime.now(timezone.utc)
         self.sessions.clear()
+        current_index = -1
         for row in self.items("attendance_sessions"):
             sid = row["class_session_id"]
+            if current_index < 0 and datetime.fromisoformat(row["starts_at"]) <= now < datetime.fromisoformat(row["ends_at"]):
+                current_index = self.sessions.count()
             self.sessions.addItem(f"{sid} · {row['course_code']} · {row['topic']} · {row['starts_at']}", sid)
+        previous_index = self.sessions.findData(previous)
+        if previous_index >= 0:
+            self.sessions.setCurrentIndex(previous_index)
+        elif current_index >= 0:
+            self.sessions.setCurrentIndex(current_index)
         if not self.sessions.count():
             self.message.setText("Create a class session for an assigned offering.")
 
@@ -85,7 +97,7 @@ class QRDialog(QDialog):
         today = datetime.now(timezone.utc).date().isoformat()
         for row in self.items("attendance_offerings"):
             if row["starts_on"] <= today <= row["ends_on"]:
-                offers.addItem(f"{row['course_code']} · {row['course_title']} · {row['semester_name']}", row["offering_id"])
+                offers.addItem(f"#{row['offering_id']} · {row['course_code']} · {row['course_title']} · {row['semester_name']}", row["offering_id"])
         if not offers.count():
             raise ValueError("No current course offering is available to this account.")
         topic, duration = QLineEdit(), minutes(30)
@@ -106,19 +118,13 @@ class QRDialog(QDialog):
 
     def display(self, refresh):
         import qrcode
-        from PIL import Image
         sid = self.sessions.currentData()
         if sid is None:
             raise ValueError("Choose a class session.")
         fields = dict(class_session_id=sid, token_minutes=self.lifetime.value())
         if not refresh:
             fields["present_minutes"] = self.present.value()
-        try:
-            r = self.portal.request("refresh_qr_token" if refresh else "open_qr_session", **fields)
-        except PortalError as exc:
-            if not refresh and exc.status == 409:
-                raise ValueError("This class already has a QR window. Choose Refresh existing QR code. A closed window cannot be reopened.") from exc
-            raise
+        r = self.portal.request("refresh_qr_token" if refresh else "open_qr_session", **fields)
         bitmap = qrcode.make(r["token"]).convert("RGB")
         image = QImage(bitmap.tobytes(), bitmap.width, bitmap.height, bitmap.width*3, QImage.Format.Format_RGB888).copy()
         self.image.setPixmap(QPixmap.fromImage(image))
@@ -169,7 +175,13 @@ class QRDialog(QDialog):
                 if token:
                     self.token.setText(token)
                     box.accept()
-            timer.timeout.connect(frame)
+            def safe_frame():
+                try:
+                    frame()
+                except (cv2.error, UnicodeError):
+                    timer.stop()
+                    view.setText("Unable to read this image. Close this dialog and retry or paste the code.")
+            timer.timeout.connect(safe_frame)
             timer.start(100)
             box.exec()
             timer.stop()

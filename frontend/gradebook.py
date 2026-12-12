@@ -156,13 +156,14 @@ def open_gradebook(parent, portal):
         offering.currentIndexChanged.connect(fill)
         fill()
     if data["results"]:
-        layout.addWidget(QLabel("My published results"))
-        table = QTableWidget(len(data["results"]), 3)
+        layout.addWidget(QLabel("Published results"))
+        columns = ["student_number", "student_name", "course_code", "title", "mark_percent"]
+        table = QTableWidget(len(data["results"]), len(columns))
         format_grade_table(table)
-        table.setHorizontalHeaderLabels(["Course", "Assessment", "Mark (%)"])
+        table.setHorizontalHeaderLabels(["Student ID", "Student", "Course", "Assessment", "Mark (%)"])
         for i, row in enumerate(data["results"]):
-            for j, key in enumerate(("course_code", "title", "mark_percent")):
-                table.setItem(i, j, fixed(row[key]))
+            for j, key in enumerate(columns):
+                table.setItem(i, j, fixed(row.get(key, "—")))
         table.resizeColumnsToContents()
         layout.addWidget(table)
     elif not data["offerings"]:

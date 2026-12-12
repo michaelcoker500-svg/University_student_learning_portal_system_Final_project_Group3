@@ -108,6 +108,13 @@ class Course(Record):
     department: str
     version: str
 
+    assigned_lecturers: str | None = None
+    is_active: bool | None = None
+
+    @classmethod
+    def from_row(cls,row):
+        return super().from_row({"assigned_lecturers":None,"is_active":None,**row})
+
     def cells(self):
         return [self.code, self.title, self.department, str(self.credits), self.cell(self.total_lessons)]
 
@@ -124,6 +131,11 @@ class Enrollment(Record):
     total_lessons: int | None
     status: str
     offering_id: int
+    enrolled_on: str | None = None
+
+    @classmethod
+    def from_row(cls, row):
+        return super().from_row({"enrolled_on": None, **row})
 
     @property
     def progress(self):

@@ -26,9 +26,8 @@ def verify(profile, username, password):
         def stored():
             return db.execute(
                 "SELECT s.student_id, s.full_name, s.gender, d.email, d.study_level, "
-                "d.admitted_on, to_jsonb(student_row)->>'phone_number' "
+                "d.admitted_on, d.phone_number "
                 "FROM uslp_portal.students s LEFT JOIN uslp.student_profile_details d USING(student_id) "
-                "LEFT JOIN uslp.students student_row USING(student_id) "
                 "WHERE s.student_number=%s",
                 (number,),
             ).fetchone()
@@ -85,8 +84,8 @@ def verify(profile, username, password):
                 "GUI client edit updated name, gender, contact and admission data in PostgreSQL",
             )
             with db.transaction():
-                db.execute("UPDATE uslp_portal.students SET full_name=%s WHERE student_id=%s AND student_number=%s",
-                           ("Sync Test From SQL", record_id, number))
+                db.execute("UPDATE uslp.students SET last_name=%s WHERE student_number=%s AND student_id=%s",
+                           ("From SQL", record_id, number))
             first, second = visible(writer), visible(observer)
             check(first is not None and second is not None and first.name == second.name == "Sync Test From SQL",
                   "Both clients saw the committed SQL edit")

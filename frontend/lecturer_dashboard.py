@@ -14,11 +14,11 @@ displayed as unavailable rather than estimated.
 """
 
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget,
     QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
@@ -104,9 +104,10 @@ class LecturerDashboard:
         return UNAVAILABLE
 
     def _timetable_rows(self):
-        """Fictional preview timetable rows for the signed-in lecturer only."""
+        """Assigned classes for this week, or the existing preview rows."""
         if not self.preview:
-            return []
+            self.today = datetime.now(timezone.utc).date()
+            return self.portal.lookups.get("lecturer_summary", {}).get("week", [])
         from .timetable import PreviewTimetableStore
         store = self._preview_store("preview_timetable", PreviewTimetableStore)
         name = str(self.page.user.get("name", "")).casefold()
@@ -524,7 +525,7 @@ class LecturerDashboard:
 
     def _refresh_identity(self):
         user = self.page.user
-        profile = PREVIEW_LECTURER_PROFILE if self.preview else {}
+        profile = PREVIEW_LECTURER_PROFILE if self.preview else self.page.portal.lookups.get("lecturer_summary", {})
         staff_id = profile.get("staff_id", UNAVAILABLE)
         department = profile.get("department", UNAVAILABLE)
         self.lecturer_identity_meta.setText(
@@ -535,6 +536,8 @@ class LecturerDashboard:
             f"Today: {self.today.strftime('%A, %d %B %Y')}")
 
     def _class_status(self, row):
+        if not self.preview and "status" in row:
+            return row["status"]
         now = datetime.now()
         try:
             start = datetime.combine(self.today, datetime.strptime(row["start"], "%H:%M").time())
@@ -585,6 +588,12 @@ class LecturerDashboard:
                                    "Fictional preview submissions (last 7 days)" if self.preview else
                                    "No submission summary contract in the current snapshot"),
         }
+        summary = {} if self.preview else self.page.portal.lookups.get("lecturer_summary", {})
+        for key,note in {"attendance_pending":"Started classes with missing marks","classes_today":"Scheduled today (UTC)","classes_upcoming":"Future scheduled classes",
+                         "to_mark":"Submissions awaiting feedback","recent_submissions":"Received in the last seven days",
+                         "unpublished":"Unpublished assessments"}.items():
+            if key in summary:
+                values[key]=(summary[key],note)
         for key, (value, note) in values.items():
             card = self.stat_cards[key]
             card.value.setText(str(value))
@@ -616,7 +625,9 @@ class LecturerDashboard:
         term = self._term_name()
         year, _, semester = str(term).partition(" / ")
         for index, course in enumerate(courses):
-            schedule = "; ".join(schedule_by_code.get(course.code, [])) if self.preview else None
+            schedule = "; ".join(schedule_by_code.get(course.code, []))
+            if not self.preview and not schedule and "week" in self.portal.lookups.get("lecturer_summary", {}):
+                schedule = "No classes this week"
             card = PortalCard("panelCard")
             heading = QLabel(f"{course.code} · {course.title}")
             heading.setObjectName("panelHeading")
@@ -647,7 +658,8 @@ class LecturerDashboard:
                 if row.get("course_code") == course.code:
                     return f"{row.get('programme', UNAVAILABLE)} (fictional)"
             return "Practice Programme (fictional)"
-        return UNAVAILABLE
+        names = {r["programme"] for r in timetable if r.get("course_code")==course.code and r.get("programme")}
+        return " · ".join(sorted(names)) or UNAVAILABLE
 
     def _course_status(self, course, timetable):
         if self.preview:
@@ -655,6 +667,8 @@ class LecturerDashboard:
                 if row.get("course_code") == course.code:
                     return f"{row.get('status', 'Scheduled')} (fictional)"
             return "Scheduled (fictional)"
+        if getattr(course,"is_active",None) is not None:
+            return "Active" if course.is_active else "Inactive"
         return UNAVAILABLE
 
     def _fill_table(self, table, rows, columns):
@@ -670,9 +684,11 @@ class LecturerDashboard:
         todays = [row for row in timetable if row.get("day") == today_name]
         self._fill_table(self.today_table, todays, lambda row: (
             row.get("course_code", ""), row.get("course", ""), row.get("start", ""),
-            row.get("end", ""), row.get("room", ""), row.get("programme", ""),
+            row.get("end", ""), row.get("room", ""), row.get("programme") or "—",
             self._class_status(row)))
-        if not self.preview:
+        if not self.preview and "week" in self.portal.lookups.get("lecturer_summary", {}):
+            self.today_note.setText("Scheduled classes in UTC" if todays else "No classes scheduled for this period.")
+        elif not self.preview:
             self.today_note.setText(
                 "Class times are not provided by the current snapshot; open the Timetable module.")
         elif not todays:
@@ -687,9 +703,11 @@ class LecturerDashboard:
             str(row.get("start", ""))))
         self._fill_table(self.week_table, ordered, lambda row: (
             row.get("day", ""), row.get("start", ""), row.get("end", ""),
-            row.get("course_code", ""), row.get("course", ""), row.get("programme", ""),
+            row.get("course_code", ""), row.get("course", ""), row.get("programme") or "—",
             row.get("room", ""), row.get("status", "")))
-        if not self.preview:
+        if not self.preview and "week" in self.portal.lookups.get("lecturer_summary", {}):
+            self.week_note.setText("Scheduled classes in UTC" if ordered else "No classes scheduled for this period.")
+        elif not self.preview:
             self.week_note.setText(
                 "Live teaching timetables are not exposed by the current snapshot; "
                 "open the Timetable module for confirmed schedules.")
@@ -701,6 +719,11 @@ class LecturerDashboard:
 
     def _refresh_attendance(self):
         if not self.preview:
+            info = self.portal.lookups.get("lecturer_summary", {})
+            if "attendance_pending" in info:
+                self.attendance_note.setText("Assigned classes that have started")
+                self.attendance_summary.setText(f'{info["sessions_started"]} sessions · {info["marks_recorded"]} marks · {info["attendance_pending"]} sessions with missing marks')
+                return
             self.attendance_note.setText(
                 "No attendance summary contract is available in the current snapshot. "
                 "Open Attendance for records your account is permitted to see.")
@@ -719,6 +742,11 @@ class LecturerDashboard:
 
     def _refresh_assignments(self, assignments, submissions):
         if not self.preview:
+            info = self.portal.lookups.get("lecturer_summary", {})
+            if "published_assignments" in info:
+                self.assignments_note.setText("Assignments across your course offerings")
+                self.assignments_summary.setText(f'{info["published_assignments"]} published · {info["due_soon"]} due within 7 days · {info["recent_submissions"]} submissions in the past 7 days')
+                return
             self.assignments_note.setText(
                 "No assignment or submission summary contract is available in the current snapshot. "
                 "Open the Assignments and Submissions modules for permitted records.")
@@ -745,6 +773,11 @@ class LecturerDashboard:
 
     def _refresh_grading(self, assignments, submissions):
         if not self.preview:
+            info = self.portal.lookups.get("lecturer_summary", {})
+            if "unpublished" in info:
+                self.grading_note.setText("Feedback and publication across your course offerings")
+                self.grading_summary.setText(f'{info["to_mark"]} submissions awaiting feedback · {info["unpublished"]} unpublished assessments')
+                return
             self.grading_note.setText(
                 "Grading summaries require an authorized gradebook source. "
                 "Open the Gradebook to load published results for your courses.")
