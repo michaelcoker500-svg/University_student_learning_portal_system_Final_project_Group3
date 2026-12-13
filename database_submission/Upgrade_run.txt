@@ -1,0 +1,23 @@
+Restore successful: students, lecturers, courses, audit rows: (48, 13, 91, 1687)
+Migration twice OK
+Integrity twice OK
+snapshot 48 0
+roles [('Administrator', 3), ('Lecturer', 13), ('Student', 48)]
+candidates 7
+notice access True True
+roster create, order, edit, delete OK
+marks OK
+old document, bell and submission OK
+QR, timetable, teaching review OK
+API survey OK
+exam OK
+final results OK
+drop OK
+finance OK
+archive OK
+special pass, locks OK
+Checking postgres
+Student directory records: 48
+Release 24 database checks passed. 72 academic and account actions in local code. Start or restart the host.
+real TLS API, PyQt results OK
+owner controls OK

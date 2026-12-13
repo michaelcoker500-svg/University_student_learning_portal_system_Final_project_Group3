@@ -1,0 +1,15 @@
+PASS schema, view and roster synchronisation
+PASS duplicate enrolment rejected
+PASS orphan rejected
+PASS mark bounds
+PASS duplicate attendance rejected
+PASS cross-offering attendance rejected
+PASS blank correction reason rejected
+PASS correction and audit trail
+PASS incomplete answer blocked
+PASS answered questions protected
+PASS rating bounds
+PASS identity, existing insert contract and two atomic ratings
+PASS 3NF registration example is lossless in both directions
+Exam build complete. Use rehearse.py for the GUI.
+PASS second build refused

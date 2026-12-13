@@ -1,0 +1,263 @@
+Running 00_database.sql
+Running 01_schema.sql
+ set_config
+------------
+
+(1 row)
+
+Running 01b_integrity.sql
+Running 02_sample.sql
+Running 03_queries.sql
+ position | official_id |   full_name    | programme_code | status
+----------+-------------+----------------+----------------+--------
+        1 | SL-001      | Aminata Kamara | BSEM           | active
+        2 | SL-002      | Musa Jalloh    | BSEM           | active
+        3 | SL-003      | Isata Turay    | BSEM           | active
+        4 | SL-004      | Sorie Conteh   | BBA            | active
+(4 rows)
+
+ student_id | course_code |         course_title          | semester_name |  status
+------------+-------------+-------------------------------+---------------+----------
+ SL-001     | DCOMP114    | Database Systems              | Semester 1    | enrolled
+ SL-001     | PROG211     | Object-Oriented Programming 1 | Semester 1    | enrolled
+(2 rows)
+
+ course_code | registered
+-------------+------------
+ DCOMP114    |          3
+ PROG211     |          1
+ BUS101      |          0
+(3 rows)
+
+ student_id
+------------
+ SL-004
+(1 row)
+
+ enrollment_id | official_id | marked_classes | present_count | late_count | absent_count | attendance_percentage
+---------------+-------------+----------------+---------------+------------+--------------+-----------------------
+             1 | SL-001      |              1 |             1 |          0 |            0 |                100.00
+             2 | SL-002      |              1 |             0 |          1 |            0 |                100.00
+             3 | SL-003      |              1 |             0 |          0 |            1 |                  0.00
+             4 | SL-001      |              0 |             0 |          0 |            0 |
+(4 rows)
+
+ official_id | course_code | weighted_mark
+-------------+-------------+---------------
+ SL-001      | DCOMP114    |         78.00
+ SL-002      | DCOMP114    |         74.00
+(2 rows)
+
+             indexname              |                                                        indexdef
+------------------------------------+-------------------------------------------------------------------------------------------------------------------------
+ attendance_enrollment_class_unique | CREATE UNIQUE INDEX attendance_enrollment_class_unique ON uslp.attendance USING btree (enrollment_id, class_session_id)
+ attendance_pkey                    | CREATE UNIQUE INDEX attendance_pkey ON uslp.attendance USING btree (attendance_id)
+ idx_attendance_class               | CREATE INDEX idx_attendance_class ON uslp.attendance USING btree (class_session_id)
+ idx_attendance_recorder            | CREATE INDEX idx_attendance_recorder ON uslp.attendance USING btree (recorded_by)
+(4 rows)
+
+                                                         QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on attendance  (cost=4.17..11.28 rows=3 width=38) (actual time=0.077..0.077 rows=3 loops=1)
+   Recheck Cond: (class_session_id = 1)
+   Heap Blocks: exact=1
+   Buffers: shared hit=5
+   ->  Bitmap Index Scan on idx_attendance_class  (cost=0.00..4.17 rows=3 width=0) (actual time=0.075..0.075 rows=3 loops=1)
+         Index Cond: (class_session_id = 1)
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.033 ms
+ Execution Time: 0.084 ms
+(11 rows)
+
+ audit_id |     table_name     | operation |          occurred_at
+----------+--------------------+-----------+-------------------------------
+      163 | grades             | INSERT    | 2026-12-12 15:33:16.941009+00
+      162 | grades             | INSERT    | 2026-12-12 15:33:16.940921+00
+      161 | grades             | INSERT    | 2026-12-12 15:33:16.940814+00
+      160 | grades             | INSERT    | 2026-12-12 15:33:16.940717+00
+      159 | grades             | INSERT    | 2026-12-12 15:33:16.940419+00
+      158 | assessment_weights | INSERT    | 2026-12-12 15:33:16.939104+00
+(6 rows)
+
+Running 04_transactions.sql
+ department_id | department_code |    department_name    | is_active
+---------------+-----------------+-----------------------+-----------
+             3 | LABX            | Database Practice Lab | t
+(1 row)
+
+ department_id | department_code |   department_name    | is_active
+---------------+-----------------+----------------------+-----------
+             3 | LABX            | Revised Practice Lab | t
+(1 row)
+
+ department_code
+-----------------
+ LABX
+(1 row)
+
+   department_name
+----------------------
+ Revised Practice Lab
+(1 row)
+
+ original_after_rollback
+-------------------------
+ Database Practice Lab
+(1 row)
+
+ department_code
+-----------------
+ LABX
+(1 row)
+
+ temporary_enrolment
+---------------------
+                   5
+(1 row)
+
+ attendance_id | status  |    correction_reason
+---------------+---------+--------------------------
+             3 | excused | Verified medical absence
+(1 row)
+
+ operation | previous | revised
+-----------+----------+---------
+ UPDATE    | absent   | excused
+(1 row)
+
+ restored_status
+-----------------
+ absent
+(1 row)
+
+Running 05_tests.sql
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS schema, view and roster synchronisation
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS duplicate enrolment rejected
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS orphan rejected
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS mark bounds
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS duplicate attendance rejected
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS cross-offering attendance rejected
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS blank correction reason rejected
+psql:database_submission/05_tests.sql:40: NOTICE:  PASS correction and audit trail
+ status
+--------
+ absent
+(1 row)
+
+psql:database_submission/05_tests.sql:66: NOTICE:  PASS incomplete answer blocked
+psql:database_submission/05_tests.sql:66: NOTICE:  PASS answered questions protected
+psql:database_submission/05_tests.sql:66: NOTICE:  PASS rating bounds
+psql:database_submission/05_tests.sql:66: NOTICE:  PASS identity, existing insert contract and two atomic ratings
+Running 06_inventory.sql
+     database     | server_version
+------------------+----------------
+ uslp_group3_exam | 16.2
+(1 row)
+
+   schemaname   | tables
+----------------+--------
+ uslp           |     58
+ uslp_catalogue |      3
+(2 rows)
+
+ primary_keys | foreign_keys | unique_constraints | checks
+--------------+--------------+--------------------+--------
+           58 |           97 |                 36 |     87
+(1 row)
+
+ missing_primary_key
+---------------------
+(0 rows)
+
+ views | indexes | functions | procedures | triggers
+-------+---------+-----------+------------+----------
+    17 |     117 |        21 |          2 |       62
+(1 row)
+
+ inconsistent_student_profiles
+-------------------------------
+                             0
+(1 row)
+
+Running 07_normalization.sql
+ student_id | offerings
+------------+-----------
+ SL-001     | {1,2}
+ SL-002     | {1}
+ SL-003     | {1}
+(3 rows)
+
+ learner | official_id | programme_id |    programme_name    | offering | course_id |         course_title          | semester_id |  status
+---------+-------------+--------------+----------------------+----------+-----------+-------------------------------+-------------+----------
+       1 | SL-001      |            1 | Software Engineering |        1 |         1 | Database Systems              |           1 | enrolled
+       2 | SL-002      |            1 | Software Engineering |        1 |         1 | Database Systems              |           1 | enrolled
+       3 | SL-003      |            1 | Software Engineering |        1 |         1 | Database Systems              |           1 | enrolled
+       1 | SL-001      |            1 | Software Engineering |        2 |         2 | Object-Oriented Programming 1 |           1 | enrolled
+(4 rows)
+
+psql:database_submission/07_normalization.sql:42: NOTICE:  PASS 3NF registration example is lossless in both directions
+ reconstructed_registrations
+-----------------------------
+                           4
+(1 row)
+
+ recovered_grades
+------------------
+                5
+(1 row)
+
+SQL completed
+Tables, columns, constraints 61 375 293
+Keys [('c', 87), ('f', 97), ('p', 58), ('t', 1), ('u', 36)]
+Missing PK set()
+     database     | server_version
+------------------+----------------
+ uslp_group3_exam | 16.2
+(1 row)
+
+   schemaname   | tables
+----------------+--------
+ uslp           |     58
+ uslp_catalogue |      3
+(2 rows)
+
+ primary_keys | foreign_keys | unique_constraints | checks
+--------------+--------------+--------------------+--------
+           58 |           97 |                 36 |     87
+(1 row)
+
+ missing_primary_key
+---------------------
+(0 rows)
+
+ views | indexes | functions | procedures | triggers
+-------+---------+-----------+------------+----------
+    17 |     117 |        21 |          2 |       62
+(1 row)
+
+ inconsistent_student_profiles
+-------------------------------
+                             0
+(1 row)
+
+
+ official_id | course_code | weighted_mark
+-------------+-------------+---------------
+ SL-001      | DCOMP114    |         78.00
+ SL-002      | DCOMP114    |         74.00
+(2 rows)
+
+ table_name  | operation | logged
+-------------+-----------+--------
+ attendance  | INSERT    |      3
+ enrollments | INSERT    |      4
+ students    | INSERT    |      4
+(3 rows)
+
+
+PASS HTTPS snapshot under separate service login
+PASS PyQt6 Students table shows 4 rows
+PASS client CRUD and refresh, independently verified edit in PostgreSQL
+PASS exam admin disabled after normal exit

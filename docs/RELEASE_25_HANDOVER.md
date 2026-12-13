@@ -1,0 +1,9 @@
+# Release 25 handover for Group Three
+
+Start with FRONTEND_RELEASE_25_AUDIT.md and RELEASE_25_API_MAPPING.md. The desktop update touches the existing student profile, snapshot refresh, academic tools menu, notification inbox, coursework upload and QR attendance dialog. Staff see a disabled class-allocation entry. Eligible users can page through the inbox. Failed page fetches retain the previous page. The client now accepts a valid empty directory immediately, rejects malformed collection shapes and bounds upload reads to 5 MiB plus one byte for overflow detection. The QR dialog checks advertised actions and expires codes against server timestamps.
+
+The existing login, HTTPS profile, dashboards, role navigation and reviewed academic-results workflows remain the entry points. The checkout requires email and phone in both add_student and edit_student. Historical students may have blank contact details. Admission date and official ID come from snapshot. The server computes roster position from the internal student key. Existing account and profile identifiers must stay distinct.
+
+The next backend review covers atomic class membership transfer, role assignment, document version restoration, operation-history access, QR reports and reminder delivery. See RELEASE_25_BACKEND_REQUIREMENTS.md. Institutional approval is outstanding for grading bands, grade points, repeat inclusion, finance access and final release of results. See USLP_RELEASE_24.md for the existing calculation and independent-review process.
+
+Run the acceptance scenarios in RELEASE_25_TEST_RESULTS.md on an isolated host before deployment. The deployed action list, per-role response shapes, network responsiveness and phone trust remain unverified. Some older GUI actions still perform synchronous requests. Operational release is pending these checks and backend delivery.

@@ -44,13 +44,57 @@ class Student(Record):
     version: str
 
     gender: str | None = None
+    first_name: str | None = None
+    last_name: str | None = None
+    department: str | None = None
+    study_level: int | None = None
+    email: str | None = None
+    phone_number: str | None = None
+    admitted_on: str | None = None
+    roster_number: int | None = None
 
     @classmethod
     def from_row(cls, row):
-        return super().from_row({"gender": None, **row})
+        values = dict(row)
+        values.setdefault('roster_number', None)
+        student = cls._from_profile_row(values)
+        student.roster_number = values['roster_number']
+        return student
+
+    @classmethod
+    def _from_profile_row(cls, row):
+        values = dict(row)
+        values.setdefault("gender", None)
+        values.setdefault("first_name", None)
+        values.setdefault("last_name", None)
+        values.setdefault("department", None)
+        values.setdefault("study_level", None)
+        values.setdefault("email", None)
+        values.setdefault("phone_number", values.get("phone"))
+        values.setdefault("admitted_on", None)
+        return super().from_row(values)
 
     def cells(self):
-        return [self.number, self.name, self.cell(self.gender), self.programme, self.status.title()]
+        contact_email = self.email.strip() if self.email and self.email.strip() else "Not provided"
+        contact_phone = (
+            self.phone_number.strip()
+            if self.phone_number and self.phone_number.strip()
+            else "Not provided"
+        )
+        return [
+            self.cell(self.roster_number),
+            self.number,
+            self.name,
+            self.first_name or "Not provided",
+            self.last_name or "Not provided",
+            self.cell(self.gender),
+            self.department or "Not provided",
+            self.programme,
+            self.cell(self.study_level),
+            contact_email,
+            contact_phone,
+            self.status.title(),
+        ]
 
 
 @dataclass
@@ -63,6 +107,13 @@ class Course(Record):
     department_id: int
     department: str
     version: str
+
+    assigned_lecturers: str | None = None
+    is_active: bool | None = None
+
+    @classmethod
+    def from_row(cls,row):
+        return super().from_row({"assigned_lecturers":None,"is_active":None,**row})
 
     def cells(self):
         return [self.code, self.title, self.department, str(self.credits), self.cell(self.total_lessons)]
@@ -80,6 +131,11 @@ class Enrollment(Record):
     total_lessons: int | None
     status: str
     offering_id: int
+    enrolled_on: str | None = None
+
+    @classmethod
+    def from_row(cls, row):
+        return super().from_row({"enrolled_on": None, **row})
 
     @property
     def progress(self):
@@ -126,7 +182,19 @@ def read_profile(path):
 class Portal:
     preview = False
 
+    @property
+    def token(self):
+        """The current session credential, cleared on logout."""
+        return self.__token
+
+    @token.setter
+    def token(self, value):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError("A session token must be a non-empty string or None.")
+        self.__token = value
+
     def __init__(self, profile=None):
+        self.connection_state = "Disconnected"
         self.endpoint = None
         self.clear()
         if profile is not None:
@@ -160,6 +228,7 @@ class Portal:
         endpoint = self.endpoint
         if endpoint is None:
             raise PortalError("Choose the portal-team.json file supplied by your backend developer.")
+        self.connection_state = "Connecting"
         conn = HTTPSConnection(endpoint.host, endpoint.port, context=endpoint.context, timeout=7)
         headers = {"Content-Type": "application/json"}
         if self.token:
@@ -173,9 +242,17 @@ class Portal:
             data = json.loads(response.read())
             if not isinstance(data, dict):
                 raise ValueError
+        except TimeoutError:
+            self.connection_state = "Request timeout"
+            raise PortalError("Request timed out. Refresh before retrying.", 504) from None
         except ssl.SSLCertVerificationError:
+            self.connection_state = "Disconnected"
             raise PortalError("The server identity could not be verified. Check the team profile and both computers' clocks.", 503) from None
-        except (OSError, HTTPException, ValueError):
+        except ValueError:
+            self.connection_state = "Server error"
+            raise PortalError("The service returned an invalid response.",502) from None
+        except (OSError, HTTPException):
+            self.connection_state = "Disconnected"
             message = f"Cannot confirm a reply from {endpoint.host}:{endpoint.port}. Check the host and team network."
             if action not in {"health", "login", "logout", "snapshot"}:
                 message += " Refresh and check the record before repeating the change."
@@ -183,12 +260,19 @@ class Portal:
         finally:
             conn.close()
         if response.status != 200:
+            self.connection_state = {401:"Authentication expired" if action!="login" else "Access denied",403:"Access denied"}.get(response.status,"Server error" if response.status>=500 else "Connected")
+            if response.status >= 500:
+                raise PortalError("Service unavailable. Refresh before retrying.",response.status)
             raise PortalError(data.get("error", "The request failed."), response.status)
+        self.connection_state = "Connected"
         return data
 
     def login(self, username, password):
         self.clear()
-        self.token = self.request("login", username=username, password=password)["token"]
+        token = self.request("login", username=username, password=password).get("token")
+        if not isinstance(token,str) or not token:
+            raise PortalError("Sign-in could not be confirmed.",502)
+        self.token = token
         try:
             self.refresh()
         except PortalError:
@@ -197,9 +281,16 @@ class Portal:
 
     def apply_snapshot(self, data):
         try:
-            user, actions, lookups = data["user"], set(data["actions"]), data["lookups"]
+            user, capabilities, lookups = data["user"], data["actions"], data["lookups"]
+            if not isinstance(user, dict) or not isinstance(lookups, dict):
+                raise TypeError
+            if not isinstance(capabilities, list) or not all(isinstance(action, str) for action in capabilities):
+                raise TypeError
+            actions = set(capabilities)
             collections = {}
             for key, model in (("students", Student), ("courses", Course), ("enrollments", Enrollment)):
+                if not isinstance(data[key], list):
+                    raise TypeError
                 collections[key] = {row["id"]: model.from_row(row) for row in data[key]}
         except (TypeError, KeyError) as error:
             raise PortalError("This GUI and backend use different record formats. Check out compatible versions.", 502) from error

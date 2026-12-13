@@ -1,0 +1,599 @@
+digraph G { graph [rankdir=LR, bgcolor="white", nodesep=.27, ranksep=.7, splines=polyline, pad=.15]; node [shape=plain,fontname="DejaVu Sans",fontsize=10]; edge [color="#628499",arrowsize=.65];
+programmes:department_id:e -> departments:department_id:w;
+courses:department_id:e -> departments:department_id:w;
+semesters:academic_session_id:e -> academic_sessions:academic_session_id:w;
+course_offerings:course_id:e -> courses:course_id:w;
+course_offerings:semester_id:e -> semesters:semester_id:w;
+lecturers:department_id:e -> departments:department_id:w;
+lecturers:user_id:e -> users:user_id:w;
+teaching_assignments:lecturer_id:e -> lecturers:lecturer_id:w;
+teaching_assignments:offering_id:e -> course_offerings:offering_id:w;
+prerequisites:course_id:e -> courses:course_id:w;
+prerequisites:required_course:e -> courses:course_id:w;
+students:programme_id:e -> programmes:programme_id:w;
+students:student_number:e -> student_profile_details:student_id:w;
+student_profile_details:student_id:e -> students:student_number:w;
+class_lists:programme_id:e -> programmes:programme_id:w;
+class_list_entries:class_list_id:e -> class_lists:class_list_id:w;
+class_list_entries:student_id:e -> students:student_number:w;
+enrollments:offering_id:e -> course_offerings:offering_id:w;
+enrollments:student_id:e -> students:student_number:w;
+registration_requests:decided_by:e -> users:user_id:w;
+registration_requests:offering_id:e -> course_offerings:offering_id:w;
+registration_requests:student_id:e -> students:student_number:w;
+registration_windows:offering_id:e -> course_offerings:offering_id:w;
+drop_requests:enrollment_id:e -> enrollments:enrollment_id:w;
+drop_requests:requester:e -> users:user_id:w;
+drop_requests:reviewer:e -> users:user_id:w;
+class_sessions:offering_id:e -> course_offerings:offering_id:w;
+attendance:class_session_id:e -> class_sessions:class_session_id:w;
+attendance:enrollment_id:e -> enrollments:enrollment_id:w;
+attendance:recorded_by:e -> users:user_id:w;
+qr_windows:class_session_id:e -> class_sessions:class_session_id:w;
+qr_checkins:attendance_id:e -> attendance:attendance_id:w;
+phone_codes:class_session_id:e -> qr_windows:class_session_id:w;
+phone_codes:user_id:e -> users:user_id:w;
+teaching_log:class_session_id:e -> class_sessions:class_session_id:w;
+teaching_log:lecturer_id:e -> lecturers:lecturer_id:w;
+teaching_reviews:class_session_id:e -> class_sessions:class_session_id:w;
+teaching_reviews:lecturer_id:e -> lecturers:lecturer_id:w;
+teaching_reviews:reviewer:e -> users:user_id:w;
+calendar_entries:author_id:e -> users:user_id:w;
+calendar_entries:offering_id:e -> course_offerings:offering_id:w;
+calendar_entries:semester_id:e -> semesters:semester_id:w;
+exam_clearance:enrollment_id:e -> enrollments:enrollment_id:w;
+exam_clearance:exam_id:e -> calendar_entries:id:w;
+exam_clearance:reviewer:e -> users:user_id:w;
+teaching_resources:assessment_id:e -> assessments:assessment_id:w;
+teaching_resources:author_id:e -> users:user_id:w;
+teaching_resources:offering_id:e -> course_offerings:offering_id:w;
+student_submissions:enrollment_id:e -> enrollments:enrollment_id:w;
+student_submissions:resource_id:e -> teaching_resources:id:w;
+coursework_files:resource_id:e -> teaching_resources:id:w;
+coursework_files:submission_id:e -> student_submissions:id:w;
+assessments:offering_id:e -> course_offerings:offering_id:w;
+grades:assessment_id:e -> assessments:assessment_id:w;
+grades:enrollment_id:e -> enrollments:enrollment_id:w;
+grades:graded_by:e -> users:user_id:w;
+assessment_weights:assessment_id:e -> assessments:assessment_id:w;
+assessment_weights:changed_by:e -> users:user_id:w;
+final_results:author:e -> users:user_id:w;
+final_results:enrollment_id:e -> enrollments:enrollment_id:w;
+final_results:reviewer:e -> users:user_id:w;
+previous_attempts:submission_id:e -> student_submissions:id:w;
+document_history:uploaded_by:e -> users:user_id:w;
+role_permissions:permission_id:e -> permissions:permission_id:w;
+role_permissions:role_id:e -> roles:role_id:w;
+user_roles:role_id:e -> roles:role_id:w;
+user_roles:user_id:e -> users:user_id:w;
+student_accounts:student_id:e -> students:student_number:w;
+student_accounts:user_id:e -> users:user_id:w;
+account_invitations:issued_by:e -> users:user_id:w;
+account_invitations:user_id:e -> users:user_id:w;
+notifications:recipient_user_id:e -> users:user_id:w;
+notification_reads:notification_id:e -> notifications:notification_id:w;
+deadline_deliveries:recipient:e -> users:user_id:w;
+deadline_deliveries:resource_id:e -> teaching_resources:id:w;
+reminder_jobs:author_id:e -> users:user_id:w;
+reminder_jobs:offering_id:e -> course_offerings:offering_id:w;
+advising_notes:author_id:e -> users:user_id:w;
+advising_notes:enrollment_id:e -> enrollments:enrollment_id:w;
+survey_participation:survey_id:e -> surveys:id:w;
+survey_participation:user_id:e -> users:user_id:w;
+surveys:offering_id:e -> course_offerings:offering_id:w;
+survey_responses:survey_id:e -> surveys:id:w;
+fee_entries:entered_by:e -> users:user_id:w;
+fee_entries:reverses_id:e -> fee_entries:id:w;
+fee_entries:semester_id:e -> semesters:semester_id:w;
+fee_entries:student_id:e -> students:student_number:w;
+fee_structures:programme_id:e -> programmes:programme_id:w;
+fee_structures:semester_id:e -> semesters:semester_id:w;
+installments:charge_id:e -> fee_entries:id:w;
+installments:recorded_by:e -> users:user_id:w;
+payment_allocations:charge_id:e -> fee_entries:id:w;
+payment_allocations:payment_id:e -> fee_entries:id:w;
+payment_allocations:recorded_by:e -> users:user_id:w;
+audit_logs:actor_user_id:e -> users:user_id:w;
+operation_history:actor:e -> users:user_id:w;
+import_previews:actor:e -> users:user_id:w;
+programme_curriculum:module_key:e -> module_keys:module_key:w;
+programme_curriculum:programme_id:e -> programmes:programme_id:w;
+module_keys:course_id:e -> courses:course_id:w;
+academic_sessions [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>academic_sessions</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="academic_session_id">academic_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="session_name">session_name</TD><TD ALIGN="RIGHT">varchar(60) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="starts_on">starts_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="ends_on">ends_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+</TABLE>>];
+account_invitations [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>account_invitations</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="token_digest">token_digest</TD><TD ALIGN="RIGHT">varchar(64) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="expires_at">expires_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="issued_by">issued_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+advising_notes [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>advising_notes</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="author_id">author_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="recommendation">recommendation</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="follow_up">follow_up</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="state">state</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+applied_updates [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>applied_updates</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="update_name">update_name</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="applied_at">applied_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+assessment_weights [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>assessment_weights</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="assessment_id">assessment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="weight">weight</TD><TD ALIGN="RIGHT">numeric(5,2) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="changed_by">changed_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+assessments [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>assessments</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="assessment_id">assessment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="title">title</TD><TD ALIGN="RIGHT">varchar(160) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="due_on">due_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="published">published</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+attendance [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>attendance</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="attendance_id">attendance_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="class_session_id">class_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="status">status</TD><TD ALIGN="RIGHT">varchar(10) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="recorded_by">recorded_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="correction_reason">correction_reason</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="updated_at">updated_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+audit_logs [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>audit_logs</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="audit_id">audit_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="actor_user_id">actor_user_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="database_user">database_user</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="table_name">table_name</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="record_key">record_key</TD><TD ALIGN="RIGHT">jsonb *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="operation">operation</TD><TD ALIGN="RIGHT">varchar(6) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="old_data">old_data</TD><TD ALIGN="RIGHT">jsonb</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="new_data">new_data</TD><TD ALIGN="RIGHT">jsonb</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="occurred_at">occurred_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+calendar_entries [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>calendar_entries</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="semester_id">semester_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="kind">kind</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="title">title</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="starts_at">starts_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="ends_at">ends_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="venue">venue</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="published">published</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="cancelled">cancelled</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="author_id">author_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="version">version</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+</TABLE>>];
+class_list_entries [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>class_list_entries</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="class_list_id">class_list_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_row">source_row</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_code">source_code</TD><TD ALIGN="RIGHT">varchar(40) *</TD></TR>
+</TABLE>>];
+class_lists [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>class_lists</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="class_list_id">class_list_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="programme_id">programme_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="class_label">class_label</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="semester_label">semester_label</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_filename">source_filename</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_sha256">source_sha256</TD><TD ALIGN="RIGHT">varchar(64) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="imported_at">imported_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+class_sessions [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>class_sessions</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="class_session_id">class_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="starts_at">starts_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="ends_at">ends_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="topic">topic</TD><TD ALIGN="RIGHT">varchar(180) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="room">room</TD><TD ALIGN="RIGHT">varchar(120)</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="schedule_version">schedule_version</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="cancelled">cancelled</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+</TABLE>>];
+course_offerings [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>course_offerings</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="course_id">course_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="semester_id">semester_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_open">enrollment_open</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+</TABLE>>];
+courses [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>courses</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="course_id">course_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="department_id">department_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="course_code">course_code</TD><TD ALIGN="RIGHT">varchar(20) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="course_title">course_title</TD><TD ALIGN="RIGHT">varchar(180) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="credits">credits</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="is_active">is_active</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="updated_at">updated_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="total_lessons">total_lessons</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+</TABLE>>];
+coursework_backfills [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>coursework_backfills</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="entity_name">entity_name</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="entity_key">entity_key</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="field_name">field_name</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_description">source_description</TD><TD ALIGN="RIGHT">text *</TD></TR>
+</TABLE>>];
+coursework_files [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>coursework_files</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="resource_id">resource_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="submission_id">submission_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="filename">filename</TD><TD ALIGN="RIGHT">varchar(180) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="contents">contents</TD><TD ALIGN="RIGHT">bytea *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="file_id">file_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+deadline_deliveries [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>deadline_deliveries</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="resource_id">resource_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="recipient">recipient</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="due_at">due_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+departments [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>departments</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="department_id">department_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="department_code">department_code</TD><TD ALIGN="RIGHT">varchar(20) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="department_name">department_name</TD><TD ALIGN="RIGHT">varchar(150) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="is_active">is_active</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+</TABLE>>];
+document_history [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>document_history</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="resource_id">resource_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="submission_id">submission_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="filename">filename</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="contents">contents</TD><TD ALIGN="RIGHT">bytea *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="uploaded_by">uploaded_by</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="uploaded_at">uploaded_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="sha256">sha256</TD><TD ALIGN="RIGHT">text *</TD></TR>
+</TABLE>>];
+drop_requests [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>drop_requests</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="requester">requester</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="reason">reason</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="state">state</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="reviewer">reviewer</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decision_note">decision_note</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decided_at">decided_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+</TABLE>>];
+enrollments [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>enrollments</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="enrolled_on">enrolled_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="status">status</TD><TD ALIGN="RIGHT">varchar(12) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="lessons_completed">lessons_completed</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="revision">revision</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+exam_clearance [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>exam_clearance</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="exam_id">exam_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="eligible">eligible</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="reason">reason</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="reviewer">reviewer</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decided_at">decided_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+fee_entries [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>fee_entries</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="semester_id">semester_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="kind">kind</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="amount">amount</TD><TD ALIGN="RIGHT">numeric(14,2) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="currency">currency</TD><TD ALIGN="RIGHT">varchar(3) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="reference">reference</TD><TD ALIGN="RIGHT">varchar(100) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="description">description</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="reverses_id">reverses_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="entered_by">entered_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="recorded_at">recorded_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+fee_structures [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>fee_structures</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="programme_id">programme_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="semester_id">semester_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="category">category</TD><TD ALIGN="RIGHT">varchar(120) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="currency">currency</TD><TD ALIGN="RIGHT">varchar(3) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="amount">amount</TD><TD ALIGN="RIGHT">numeric(14,2) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="version">version</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+</TABLE>>];
+final_results [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>final_results</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="grade">grade</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="grade_points">grade_points</TD><TD ALIGN="RIGHT">numeric(10,4)</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="credits">credits</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="passed">passed</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="include_in_gpa">include_in_gpa</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="rule_reference">rule_reference</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="author">author</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="state">state</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="reviewer">reviewer</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decision_note">decision_note</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decided_at">decided_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="percentage">percentage</TD><TD ALIGN="RIGHT">numeric(5,2)</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="division">division</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="calculation">calculation</TD><TD ALIGN="RIGHT">jsonb</TD></TR>
+</TABLE>>];
+grades [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>grades</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="grade_id">grade_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="assessment_id">assessment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="mark_percent">mark_percent</TD><TD ALIGN="RIGHT">numeric(5,2) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="published">published</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="graded_at">graded_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="graded_by">graded_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+import_previews [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>import_previews</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="nonce_hash">nonce_hash</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="actor">actor</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="payload_hash">payload_hash</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="expires_at">expires_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+installments [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>installments</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="charge_id">charge_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="due_on">due_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="amount">amount</TD><TD ALIGN="RIGHT">numeric(14,2) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="reference">reference</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="recorded_by">recorded_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+lecturers [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>lecturers</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="lecturer_id">lecturer_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="staff_number">staff_number</TD><TD ALIGN="RIGHT">varchar(40) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="department_id">department_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="first_name">first_name</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="last_name">last_name</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="email">email</TD><TD ALIGN="RIGHT">varchar(254) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="is_active">is_active</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="updated_at">updated_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="phone_number">phone_number</TD><TD ALIGN="RIGHT">varchar(16) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="gender">gender</TD><TD ALIGN="RIGHT">varchar(30) *</TD></TR>
+</TABLE>>];
+module_keys [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>module_keys</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="module_key">module_key</TD><TD ALIGN="RIGHT">varchar(20) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="course_id">course_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+notification_reads [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>notification_reads</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="notification_id">notification_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="read_at">read_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+notifications [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>notifications</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="notification_id">notification_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="recipient_user_id">recipient_user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="title">title</TD><TD ALIGN="RIGHT">varchar(160) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="message">message</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+operation_history [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>operation_history</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="actor">actor</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="operation">operation</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="record_key">record_key</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="happened_at">happened_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+payment_allocations [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>payment_allocations</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="payment_id">payment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="charge_id">charge_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="amount">amount</TD><TD ALIGN="RIGHT">numeric(14,2) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="recorded_by">recorded_by</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+permissions [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>permissions</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="permission_id">permission_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="permission_code">permission_code</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="description">description</TD><TD ALIGN="RIGHT">text *</TD></TR>
+</TABLE>>];
+phone_codes [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>phone_codes</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="class_session_id">class_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="token_hash">token_hash</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="code_hash">code_hash</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="expires_at">expires_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="used_at">used_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+</TABLE>>];
+prerequisites [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>prerequisites</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="course_id">course_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="required_course">required_course</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="reference">reference</TD><TD ALIGN="RIGHT">text *</TD></TR>
+</TABLE>>];
+previous_attempts [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>previous_attempts</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="submission_id">submission_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="version">version</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="answer">answer</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="submitted_at">submitted_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="filename">filename</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="contents">contents</TD><TD ALIGN="RIGHT">bytea</TD></TR>
+</TABLE>>];
+programme_curriculum [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>programme_curriculum</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="programme_id">programme_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="study_year">study_year</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="semester_in_year">semester_in_year</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="position">position</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="item_kind">item_kind</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="module_key">module_key</TD><TD ALIGN="RIGHT">varchar(20)</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="brochure_title">brochure_title</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_file">source_file</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="source_page">source_page</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+</TABLE>>];
+programmes [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>programmes</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="programme_id">programme_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="department_id">department_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="programme_code">programme_code</TD><TD ALIGN="RIGHT">varchar(20) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="programme_name">programme_name</TD><TD ALIGN="RIGHT">varchar(150) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="duration_years">duration_years</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="is_active">is_active</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+</TABLE>>];
+qr_checkins [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>qr_checkins</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="attendance_id">attendance_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="checked_at">checked_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+</TABLE>>];
+qr_windows [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>qr_windows</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="class_session_id">class_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="token_hash">token_hash</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="present_until">present_until</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="expires_at">expires_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="closed_at">closed_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="phone_required">phone_required</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+</TABLE>>];
+registration_requests [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>registration_requests</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="state">state</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="decided_by">decided_by</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decided_at">decided_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="reason">reason</TD><TD ALIGN="RIGHT">text</TD></TR>
+</TABLE>>];
+registration_windows [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>registration_windows</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="opens_at">opens_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="closes_at">closes_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="capacity">capacity</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+</TABLE>>];
+reminder_jobs [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>reminder_jobs</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="author_id">author_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="title">title</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="message">message</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="due_at">due_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="sent_at">sent_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+</TABLE>>];
+role_permissions [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>role_permissions</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="role_id">role_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="permission_id">permission_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+roles [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>roles</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="role_id">role_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="role_name">role_name</TD><TD ALIGN="RIGHT">varchar(50) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="description">description</TD><TD ALIGN="RIGHT">text *</TD></TR>
+</TABLE>>];
+semesters [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>semesters</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="semester_id">semester_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="academic_session_id">academic_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="semester_name">semester_name</TD><TD ALIGN="RIGHT">varchar(60) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="starts_on">starts_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="ends_on">ends_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+</TABLE>>];
+student_accounts [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>student_accounts</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+student_profile_details [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>student_profile_details</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="first_name">first_name</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="last_name">last_name</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="email">email</TD><TD ALIGN="RIGHT">varchar(254) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="study_level">study_level</TD><TD ALIGN="RIGHT">smallint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="admitted_on">admitted_on</TD><TD ALIGN="RIGHT">date *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="phone_number">phone_number</TD><TD ALIGN="RIGHT">varchar(16) *</TD></TR>
+</TABLE>>];
+student_submissions [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>student_submissions</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="resource_id">resource_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="enrollment_id">enrollment_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="answer">answer</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="submitted_at">submitted_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="version">version</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="feedback">feedback</TD><TD ALIGN="RIGHT">text</TD></TR>
+</TABLE>>];
+students [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>students</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="student_number">student_number</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="student_id">student_id</TD><TD ALIGN="RIGHT">varchar(40) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="programme_id">programme_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="status">status</TD><TD ALIGN="RIGHT">varchar(15) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="updated_at">updated_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="gender">gender</TD><TD ALIGN="RIGHT">varchar(30) *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="first_name">first_name</TD><TD ALIGN="RIGHT">varchar(80)</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="last_name">last_name</TD><TD ALIGN="RIGHT">varchar(80)</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="email">email</TD><TD ALIGN="RIGHT">varchar(254)</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="phone_number">phone_number</TD><TD ALIGN="RIGHT">varchar(16)</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="study_level">study_level</TD><TD ALIGN="RIGHT">smallint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="admitted_on">admitted_on</TD><TD ALIGN="RIGHT">date</TD></TR>
+</TABLE>>];
+survey_participation [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>survey_participation</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="survey_id">survey_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+survey_responses [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>survey_responses</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="survey_id">survey_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="ratings">ratings</TD><TD ALIGN="RIGHT">integer[] *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="response_id">response_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+surveys [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>surveys</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="title">title</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="questions">questions</TD><TD ALIGN="RIGHT">text[] *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="opens_at">opens_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="closes_at">closes_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="minimum_responses">minimum_responses</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+</TABLE>>];
+teaching_assignments [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>teaching_assignments</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="lecturer_id">lecturer_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+teaching_log [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>teaching_log</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="class_session_id">class_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="lecturer_id">lecturer_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="arrived_at">arrived_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="departed_at">departed_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="explanation">explanation</TD><TD ALIGN="RIGHT">text</TD></TR>
+</TABLE>>];
+teaching_resources [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>teaching_resources</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="kind">kind</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="offering_id">offering_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="title">title</TD><TD ALIGN="RIGHT">varchar(160) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="instructions">instructions</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="due_at">due_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="published">published</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="version">version</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="author_id">author_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="assessment_id">assessment_id</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="max_marks">max_marks</TD><TD ALIGN="RIGHT">integer</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="allow_resubmit">allow_resubmit</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="allow_late">allow_late</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="closed">closed</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="archived">archived</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+</TABLE>>];
+teaching_reviews [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>teaching_reviews</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="id">id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="class_session_id">class_session_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="lecturer_id">lecturer_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="explanation">explanation</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="state">state</TD><TD ALIGN="RIGHT">text *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>F</B></FONT></TD><TD ALIGN="LEFT" PORT="reviewer">reviewer</TD><TD ALIGN="RIGHT">bigint</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decision_note">decision_note</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="decided_at">decided_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+</TABLE>>];
+user_roles [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>user_roles</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B>PF</B></FONT></TD><TD ALIGN="LEFT" PORT="role_id">role_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+users [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#F0F5F8"><TR><TD BGCOLOR="#183557" COLSPAN="3"><FONT COLOR="white"><B>users</B></FONT></TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B>P</B></FONT></TD><TD ALIGN="LEFT" PORT="user_id">user_id</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="username">username</TD><TD ALIGN="RIGHT">varchar(80) *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="password_hash">password_hash</TD><TD ALIGN="RIGHT">text</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="is_active">is_active</TD><TD ALIGN="RIGHT">boolean *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="failed_login_attempts">failed_login_attempts</TD><TD ALIGN="RIGHT">integer *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="locked_until">locked_until</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="last_login_at">last_login_at</TD><TD ALIGN="RIGHT">timestamptz</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="created_at">created_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="updated_at">updated_at</TD><TD ALIGN="RIGHT">timestamptz *</TD></TR>
+<TR BGCOLOR="#E3EDF1"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="display_name">display_name</TD><TD ALIGN="RIGHT">varchar(160)</TD></TR>
+<TR BGCOLOR="#F3F7FB"><TD><FONT COLOR="#00766B"><B> </B></FONT></TD><TD ALIGN="LEFT" PORT="login_epoch">login_epoch</TD><TD ALIGN="RIGHT">bigint *</TD></TR>
+</TABLE>>];
+}

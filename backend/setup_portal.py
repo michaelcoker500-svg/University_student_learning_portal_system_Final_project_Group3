@@ -36,7 +36,8 @@ def grant_runtime(conn, config, create):
         "GRANT USAGE ON SCHEMA uslp TO {}",
         (
             "GRANT SELECT ON uslp.users, uslp.roles, uslp.permissions, uslp.user_roles, "
-            "uslp.role_permissions, uslp.students, uslp.student_accounts, uslp.programmes, uslp.departments, "
+            "uslp.role_permissions, uslp.students, uslp.student_accounts, uslp.student_profile_details, "
+            "uslp.programmes, uslp.departments, "
             "uslp.courses, uslp.enrollments, uslp.semesters, uslp.academic_sessions, uslp.lecturers, "
             "uslp.course_offerings, uslp.teaching_assignments, uslp.class_sessions, uslp.attendance, "
             "uslp.v_user_permissions, uslp.v_student_directory, uslp.audit_logs TO {}"
@@ -45,6 +46,7 @@ def grant_runtime(conn, config, create):
         "GRANT SELECT ON uslp.class_lists, uslp.class_list_entries TO {}",
         "GRANT DELETE ON uslp.class_list_entries TO {}",
         "GRANT INSERT, UPDATE, DELETE ON uslp.students, uslp.courses, uslp.enrollments TO {}",
+        "GRANT INSERT, UPDATE ON uslp.student_profile_details TO {}",
         (
             "GRANT INSERT ON uslp.departments, uslp.academic_sessions, uslp.semesters, "
             "uslp.course_offerings, uslp.teaching_assignments TO {}"
@@ -132,8 +134,14 @@ def configure(owner, username, display, role, password, profile=None, path=None)
             """).fetchone()[0]
             if not installed:
                 conn.execute(MIGRATION.read_text(encoding="utf-8"))
-            conn.execute(ROSTER_MIGRATION.read_text(encoding="utf-8"))
-            conn.execute(PORTAL_VIEW_MIGRATION.read_text(encoding="utf-8"))
+            modern = conn.execute("""SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema='uslp' AND table_name='students' AND column_name='student_number'
+                AND data_type='bigint')""").fetchone()[0]
+            if not modern:
+                conn.execute(ROSTER_MIGRATION.read_text(encoding="utf-8"))
+                conn.execute(PORTAL_VIEW_MIGRATION.read_text(encoding="utf-8"))
+            elif not conn.execute("SELECT to_regclass('uslp_portal.students')").fetchone()[0]:
+                raise ValueError("Restore the matching uslp_portal.students compatibility view from your backup.")
             grant_runtime(conn, runtime, new_settings)
             match = conn.execute(
                 "SELECT display_name, is_active, ARRAY(SELECT r.role_name "
