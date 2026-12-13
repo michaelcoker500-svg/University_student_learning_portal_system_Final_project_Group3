@@ -102,3 +102,11 @@ A successful local test run covers a different question from a live check. For t
 Start new work from an updated `main`, use a short-lived branch and review the staged changes before committing. Use a regular merge when retaining individual commits matters. Coordinate database migrations with the host operator. A Git push distributes source code only.
 
 Keep database backups, connection profiles, keys, passwords, invitations, private student data and local machine settings out of Git. Share a redacted error message when reporting a problem.
+
+## License
+
+This project is licensed under the MIT License.
+
+Copyright © 2026 Group 3 — University Student Learning Portal System.
+
+See the [LICENSE](LICENSE) file for full licensing terms.
