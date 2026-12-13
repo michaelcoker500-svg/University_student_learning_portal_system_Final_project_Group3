@@ -1327,7 +1327,7 @@ class EnrollmentChart(QWidget):
             amount = self.counts[index]
             if amount and maximum:
                 painter.setBrush(self.COLORS[index])
-                painter.drawRoundedRect(bar_x, y + 4, max(7, int(bar_width * amount / maximum)), 14, 7, 7)
+                painter.drawRoundedRect(bar_x, y + 4, max(7, int(bar_width * amount / maximum * getattr(self, "_chart_fraction", 1.0))), 14, 7, 7)
             painter.setPen(QColor("#F1ECE8" if self.dark else "#243247"))
             painter.drawText(bar_x + bar_width + 8, y + 17, str(amount))
         if maximum == 0:
@@ -1383,7 +1383,7 @@ class BreakdownChart(QWidget):
             painter.setBrush(QColor("#45484E" if self.dark else "#EDF1F6"))
             painter.drawRoundedRect(bar_x, y + 4, bar_width, 14, 7, 7)
             painter.setBrush(self.COLORS[index % len(self.COLORS)])
-            painter.drawRoundedRect(bar_x, y + 4, max(7, int(bar_width * value / maximum)), 14, 7, 7)
+            painter.drawRoundedRect(bar_x, y + 4, max(7, int(bar_width * value / maximum * getattr(self, "_chart_fraction", 1.0))), 14, 7, 7)
             painter.setPen(QColor("#F1ECE8" if self.dark else "#243247"))
             painter.drawText(bar_x + bar_width + 6, y, value_width - 6, 22,
                              Qt.AlignmentFlag.AlignVCenter, str(value))
@@ -1431,7 +1431,10 @@ class DonutChart(QWidget):
             span = round(360 * 16 * value / self.total)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(self.COLORS[index % len(self.COLORS)])
-            painter.drawPie(circle, start, -span)
+            revealed = round(5760 * getattr(self, "_chart_fraction", 1.0))
+            visible = min(span, max(0, revealed - (1440 - start)))
+            if visible:
+                painter.drawPie(circle, start, -visible)
             start -= span
         hole = circle.adjusted(size * .27, size * .27, -size * .27, -size * .27)
         painter.setBrush(QColor("#2A2D32" if self.dark else "#FFFFFF"))
@@ -1630,7 +1633,10 @@ class DashboardPage(QWidget):
         self.sidebar_animation = QVariantAnimation(self)
         self.sidebar_animation.setDuration(230)
         self.sidebar_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        self.sidebar_animation.valueChanged.connect(lambda width: self.sidebar.setFixedWidth(int(width)))
+        def resize_sidebar(width):
+            self.sidebar.setFixedWidth(int(width))
+            main.activate()
+        self.sidebar_animation.valueChanged.connect(resize_sidebar)
         self.sidebar_animation.finished.connect(self._finish_sidebar_animation)
         for widget in [sidebar, *sidebar.findChildren(QWidget)]:
             widget.installEventFilter(self)
@@ -3849,6 +3855,8 @@ class StudentPortalApp(QMainWindow):
         self.stack.addWidget(self.dashboard_page)
         self.stack.setCurrentWidget(self.dashboard_page)
         if panel_images:
+            from .dashboard_motion import start
+            start(self.dashboard_page)
             self.start_login_transition(panel_images)
 
     def start_login_transition(self, panel_images):
