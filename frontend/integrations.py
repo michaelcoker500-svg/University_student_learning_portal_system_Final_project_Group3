@@ -297,6 +297,10 @@ class AttendanceDialog(ApiDialog):
     def build_take(self):
         page = QWidget(); lay = QVBoxLayout(page); row = QHBoxLayout()
         self.offering = QComboBox(); self.session = QComboBox()
+        for combo in (self.offering, self.session):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+            combo.currentTextChanged.connect(combo.setToolTip)
         self.offering.currentIndexChanged.connect(self.load_sessions)
         self.session.currentIndexChanged.connect(self.load_eligible)
         row.addWidget(QLabel("Offering")); row.addWidget(self.offering, 2)
@@ -311,11 +315,18 @@ class AttendanceDialog(ApiDialog):
         lay.addLayout(controls)
         self.roster = QTableWidget(0, 3); self.roster.setHorizontalHeaderLabels(["Student ID", "Student name", "Attendance status"])
         self.roster.setAlternatingRowColors(True); self.roster.horizontalHeader().setStretchLastSection(True); self.roster.verticalHeader().hide()
+        self.roster.setColumnWidth(0, 160)
+        self.roster.setColumnWidth(1, 260)
+        self.roster.horizontalHeader().setMinimumSectionSize(135)
+        self.roster.verticalHeader().setDefaultSectionSize(max(44, self.fontMetrics().height() + 24))
         lay.addWidget(self.roster, 1)
         footer = QHBoxLayout(); mark_all = QPushButton("Mark all present"); save = QPushButton("Save attendance")
         mark_all.setEnabled("record_attendance" in self.portal.actions)
         save.setEnabled("record_attendance" in self.portal.actions)
         mark_all.clicked.connect(self.mark_all_present); save.clicked.connect(self.save_attendance)
+        refresh = QPushButton("Refresh marks")
+        refresh.clicked.connect(self.refresh_marks)
+        footer.addWidget(refresh)
         footer.addStretch(); footer.addWidget(mark_all); footer.addWidget(save); lay.addLayout(footer)
         self.tabs.addTab(page, "Take attendance")
 
@@ -373,25 +384,50 @@ class AttendanceDialog(ApiDialog):
         self.sessions = data.get("items", [])
         self.session.blockSignals(True)
         for item in self.sessions:
-            label = f"{item.get('starts_at')} · {item.get('topic') or 'Class session'} · #{item.get('class_session_id')}"
+            start = str(item.get("starts_at") or "").replace("T", " ")[:16]
+            label = f"#{item.get('class_session_id')} · {item.get('topic') or 'Class session'} · {start}"
             self.session.addItem(label, item.get("class_session_id"))
         self.session.blockSignals(False)
         self.load_eligible()
 
-    def load_eligible(self, *_):
-        sid = self.session.currentData(); self.roster.setRowCount(0); self.eligible = []
-        if sid is None: return
+    def load_eligible(self, *_, keep_current=False):
+        sid = self.session.currentData()
+        if not keep_current or sid is None:
+            self.roster.setRowCount(0)
+            self.eligible = []
+        if sid is None:
+            return
         data = self.call("attendance_eligible", class_session_id=sid, limit=200, offset=0)
         if data is None: return
+        self.roster.setRowCount(0)
         self.eligible = data.get("items", []); self.roster.setRowCount(len(self.eligible))
         for r, student in enumerate(self.eligible):
             _cell(self.roster, r, 0, student.get("student_number")); _cell(self.roster, r, 1, student.get("student_name"))
             combo = QComboBox(); combo.addItems(self.STATUSES)
-            if student.get("status") in self.STATUSES: combo.setCurrentText(student["status"])
+            combo.setPlaceholderText("Unmarked")
+            combo.setCurrentIndex(-1)
+            if student.get("status") in self.STATUSES:
+                combo.setCurrentText(student["status"])
+            combo.setEnabled(student.get("attendance_id") is None and "record_attendance" in self.portal.actions)
             self.roster.setCellWidget(r, 2, combo)
 
+    def refresh_marks(self):
+        if self.session.currentData() is None:
+            self.status.setText("Select a session first.")
+            return
+        pending = {s["enrollment_id"]: self.roster.cellWidget(i, 2).currentText()
+                   for i, s in enumerate(self.eligible) if s.get("attendance_id") is None}
+        self.load_eligible(keep_current=True)
+        for i, student in enumerate(self.eligible):
+            value = pending.get(student["enrollment_id"])
+            if value in self.STATUSES and student.get("attendance_id") is None:
+                self.roster.cellWidget(i, 2).setCurrentText(value)
+
     def mark_all_present(self):
-        for r in range(self.roster.rowCount()): self.roster.cellWidget(r, 2).setCurrentText("present")
+        for r in range(self.roster.rowCount()):
+            combo = self.roster.cellWidget(r, 2)
+            if combo.isEnabled():
+                combo.setCurrentText("present")
 
     def create_session(self):
         oid = self.offering.currentData()
@@ -408,9 +444,10 @@ class AttendanceDialog(ApiDialog):
         if sid is None or not self.eligible:
             self.status.setText("Select a session with eligible students."); return
         marks = [{"enrollment_id": s["enrollment_id"], "status": self.roster.cellWidget(r, 2).currentText()}
-                 for r, s in enumerate(self.eligible) if s.get("attendance_id") is None]
+                 for r, s in enumerate(self.eligible) if s.get("attendance_id") is None
+                 and self.roster.cellWidget(r, 2).currentText() in self.STATUSES]
         if not marks:
-            self.status.setText("There are no unmarked students in this session."); return
+            self.status.setText("No new marks selected. Choose a status or use Mark all present."); return
         if self.call("record_attendance", class_session_id=sid, marks=marks) is not None:
             self.status.setText("Attendance recorded successfully."); self.load_eligible()
 
@@ -498,7 +535,12 @@ class IntegrationHub(QDialog):
         child.setWindowFlags(Qt.WindowType.Widget)
         child.setSizeGripEnabled(False)
         self.resize(child.sizeHint().expandedTo(child.minimumSizeHint()))
-        root.addWidget(child, 1)
+        if section == "attendance":
+            from .attendance_windows import frame
+            self.attendance_dialog = child
+            frame(self, root, child, 1080, 680)
+        else:
+            root.addWidget(child, 1)
         if section == "notifications":
             self.notification_dialog = child
         close = QPushButton("Close")

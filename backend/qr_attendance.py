@@ -179,6 +179,25 @@ def _verify(conn, who, token, issue):
     if aid is None:
         raise PortalError("Attendance already recorded. Check your history.", 409)
     conn.execute(text("INSERT INTO uslp.qr_checkins(attendance_id) VALUES (:id)"), {"id": aid})
+    # Create one unread notice per active assigned lecturer in this transaction.
+    # Only the successful attendance insert gets here, including phone redemption.
+    conn.execute(text("""
+        INSERT INTO uslp.notifications (recipient_user_id, title, message)
+        SELECT DISTINCT u.user_id, 'QR attendance · ' || initcap(a.status),
+               concat(d.first_name, ' ', d.last_name, ' (', d.student_number,
+                      ') checked in as ', a.status, ' · ', c.course_code,
+                      ' · ', coalesce(nullif(s.topic, ''), 'Class'), ' · Session #', s.class_session_id)
+        FROM uslp.attendance a
+        JOIN uslp.enrollments e ON e.enrollment_id = a.enrollment_id
+        JOIN uslp.v_student_directory d ON d.student_id = e.student_id
+        JOIN uslp.class_sessions s ON s.class_session_id = a.class_session_id
+        JOIN uslp.course_offerings o ON o.offering_id = s.offering_id
+        JOIN uslp.courses c ON c.course_id = o.course_id
+        JOIN uslp.teaching_assignments ta ON ta.offering_id = o.offering_id
+        JOIN uslp.lecturers l ON l.lecturer_id = ta.lecturer_id AND l.is_active
+        JOIN uslp.users u ON u.user_id = l.user_id AND u.is_active
+        WHERE a.attendance_id = :id AND u.user_id <> :student
+    """), {"id": aid, "student": who.user_id})
     return {"attendance_id": aid, "status": status}
 
 

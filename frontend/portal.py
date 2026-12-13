@@ -1661,7 +1661,8 @@ class DashboardPage(QWidget):
             "submit_qr_attendance" in self.portal.actions or session_controls_available(self.portal.actions)
         ):
             qr_button = PortalButton("QR attendance", "secondary")
-            qr_button.clicked.connect(lambda: QRDialog(self, self.portal).exec())
+            from .attendance_windows import show_tool
+            qr_button.clicked.connect(lambda: show_tool(self, "qr", QRDialog))
             bar.addWidget(qr_button)
         self.services_button = PortalButton("Academic tools", "secondary")
         services = QMenu(self.services_button)
@@ -2951,6 +2952,10 @@ class DashboardPage(QWidget):
         self.notification_button.setToolTip(f"{count} unread notification(s)")
 
     def open_integrations(self, section="services"):
+        if section == "attendance":
+            from .attendance_windows import show_tool
+            show_tool(self, section, lambda page, portal: IntegrationHub(page, portal, section))
+            return
         dialog = IntegrationHub(self, self.portal, section)
         dialog.exec()
 
@@ -3468,6 +3473,8 @@ class DashboardPage(QWidget):
             self.refresh_async()
 
     def stop_sync(self):
+        from .attendance_windows import close_tools
+        close_tools(self)
         self.sync_stopped = True
         self.poll_timer.stop()
         inbox_timer = getattr(self, "inbox_timer", None)

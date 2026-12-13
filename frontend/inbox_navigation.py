@@ -74,6 +74,8 @@ ROUTES = {
     "class cancelled": "timetable",
     "finance update": "finance",
     "attendance update": "attendance",
+    "qr attendance · present": "attendance",
+    "qr attendance · late": "attendance",
     "results published": "gradebook",
     "course result released": "transcript",
     "registration approved": "my_registrations",
@@ -132,6 +134,12 @@ def show_section(page, dialog, box, notice):
     elif kind == "attendance":
         from .integrations import IntegrationHub
         window = IntegrationHub(dialog, portal, "attendance")
+        session = re.search(r" · Session #([0-9]{1,18})$", str(notice.get("message", "")))
+        if session and "attendance_register" in portal.actions:
+            child = window.attendance_dialog
+            child.filter_session.setText(session[1])
+            child.tabs.setCurrentIndex(1)
+            child.load_register()
     else:
         window = LiveWindow(dialog, portal, kind)
         if not window.stale:

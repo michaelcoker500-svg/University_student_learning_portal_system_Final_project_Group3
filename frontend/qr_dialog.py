@@ -37,18 +37,23 @@ class QRDialog(QDialog):
         super().__init__(parent)
         self.portal = portal
         self.setWindowTitle("QR attendance")
-        self.layout_box = QVBoxLayout(self)
+        from .attendance_windows import qr_body
+        self.layout_box = qr_body(self, session_controls_available(portal.actions))
         self.form = QFormLayout()
         self.layout_box.addLayout(self.form)
         self.image = QLabel()
         self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.layout_box.addWidget(self.image)
+        self.layout_box.insertWidget(0, self.image)
+        self.image.hide()
         self.message = QLabel()
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setWordWrap(True)
         self.layout_box.addWidget(self.message)
         if session_controls_available(portal.actions):
             self.sessions = QComboBox()
+            self.sessions.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            self.sessions.setMinimumContentsLength(12)
+            self.sessions.currentTextChanged.connect(self.sessions.setToolTip)
             self.form.addRow("Class session", self.sessions)
             self.present = minutes(5)
             self.lifetime = minutes(10)
@@ -192,9 +197,12 @@ class QRDialog(QDialog):
         image = QImage(
             bitmap.tobytes(), bitmap.width, bitmap.height, bitmap.width * 3, QImage.Format.Format_RGB888
         ).copy()
+        self.image.show()
         self.image.setPixmap(
             QPixmap.fromImage(image).scaled(350, 350, Qt.AspectRatioMode.KeepAspectRatio)
         )
+        from PyQt6.QtWidgets import QScrollArea
+        self.findChild(QScrollArea).verticalScrollBar().setValue(0)
         self.message.setText(
             ("Scan on phone · " if r["token"].startswith("https:") else "")
             + f"Session {sid} · code expires {r['expires_at']}"
